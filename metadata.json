@@ -1,0 +1,6 @@
+{
+  "name": "Kova",
+  "description": "Minimalist Android launcher home screen with a transparent looping top widget strip, undisturbed focus canvas, thumb gestures, and outlined dock.",
+  "requestFramePermissions": [],
+  "majorCapabilities": []
+}
