@@ -6,6 +6,7 @@ import android.content.Intent
 import android.graphics.Color
 import android.os.Bundle
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.BackHandler
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
@@ -117,6 +118,18 @@ class MainActivity : ComponentActivity() {
             val resizingHomeWidgetId by viewModel.resizingHomeWidgetId.collectAsStateWithLifecycle()
             val context = LocalContext.current
             val scope = rememberCoroutineScope()
+
+            // Back at the home root must stay in Kova (as default launcher,
+            // finishing the activity would drop to the previous launcher).
+            // Overlay screens (drawer, settings pages, sheets, dialogs) have
+            // their own BackHandlers registered later, which take precedence.
+            val atHomeRoot = !uiState.drawerOpen &&
+                uiState.activeAppRoute == null &&
+                uiState.activeSheet == ActiveSheet.NONE &&
+                uiState.selectedAppForAction == null &&
+                uiState.pendingPauseApp == null &&
+                !uiState.isSleeping
+            BackHandler(enabled = atHomeRoot) { /* consume: stay on home */ }
             val snackbarHostState = remember { SnackbarHostState() }
             val lifecycleOwner = LocalLifecycleOwner.current
 
