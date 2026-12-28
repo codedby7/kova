@@ -260,6 +260,17 @@ class KovaViewModel(application: Application) : AndroidViewModel(application) {
             notesRepo.seedIfEmpty()
         }
         viewModelScope.launch {
+            val cache = prefsRepo.weatherCacheFlow.first() ?: return@launch
+            val settings = prefsRepo.settingsFlow.first()
+            val now = System.currentTimeMillis()
+            if (cache.isExpiredAt(now)) return@launch
+            val sameCity = kotlin.math.abs(cache.latitude - settings.latitude) < 0.0001 &&
+                kotlin.math.abs(cache.longitude - settings.longitude) < 0.0001
+            if (!sameCity) return@launch
+            if (cache.fetchedAtMillis <= _weather.value.fetchedAtMillis) return@launch
+            cache.weatherInfoAt(now)?.let { _weather.value = it }
+        }
+        viewModelScope.launch {
             val savedFocus = prefsRepo.focusFlow.first()
             _focus.value = savedFocus
             if (savedFocus.isRunning) {
@@ -351,9 +362,15 @@ class KovaViewModel(application: Application) : AndroidViewModel(application) {
                 isLoading = true,
                 errorMessage = null,
             )
-            weatherRepo.fetchWeather(cityName, latitude, longitude)
-                .onSuccess { info ->
-                    _weather.value = info
+            weatherRepo.fetchForecast(cityName, latitude, longitude)
+                .onSuccess { forecast ->
+                    prefsRepo.saveWeatherCache(forecast)
+                    _weather.value = forecast.weatherInfoAt(System.currentTimeMillis(), isFromCache = false)
+                        ?: _weather.value.copy(
+                            cityName = cityName,
+                            isLoading = false,
+                            errorMessage = getApplication<Application>().getString(R.string.weather_error_network),
+                        )
                 }
                 .onFailure {
                     _weather.value = _weather.value.copy(

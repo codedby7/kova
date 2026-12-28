@@ -29,7 +29,65 @@ data class WeatherInfo(
     val isLoading: Boolean = false,
     val hasData: Boolean = false,
     val errorMessage: String? = null,
+    val fetchedAtMillis: Long = 0L,
+    val isFromCache: Boolean = false,
 )
+
+/** Hourly forecast fetched while online, persisted locally for offline use. */
+@Immutable
+data class CachedWeatherForecast(
+    val cityName: String,
+    val latitude: Double,
+    val longitude: Double,
+    val fetchedAtMillis: Long,
+    val utcOffsetSeconds: Int,
+    val timesMillis: List<Long>,
+    val temperaturesC: List<Double>,
+    val weatherCodes: List<Int>,
+    val isDay: List<Boolean>,
+    val currentTemperatureC: Int? = null,
+    val currentWeatherCode: Int? = null,
+    val currentIsDay: Boolean = true,
+) {
+    fun isExpiredAt(epochMillis: Long): Boolean =
+        timesMillis.isNotEmpty() && epochMillis > timesMillis.last() + 60L * 60L * 1000L
+
+    fun weatherInfoAt(epochMillis: Long, isFromCache: Boolean = true): WeatherInfo? {
+        val curTemp = currentTemperatureC
+        val curCode = currentWeatherCode
+        val useCurrent = curTemp != null &&
+            curCode != null &&
+            epochMillis - fetchedAtMillis in 0 until 15L * 60L * 1000L
+        if (useCurrent) {
+            return WeatherInfo(
+                cityName = cityName,
+                temperatureC = curTemp,
+                condition = mapWmoCodeToCondition(curCode, currentIsDay),
+                isLoading = false,
+                hasData = true,
+                errorMessage = null,
+                fetchedAtMillis = fetchedAtMillis,
+                isFromCache = isFromCache,
+            )
+        }
+        if (timesMillis.isEmpty() || temperaturesC.isEmpty()) return null
+        val lastIndex = timesMillis.indexOfLast { it <= epochMillis }
+        val index = if (lastIndex < 0) 0 else lastIndex
+        val temp = temperaturesC.getOrNull(index) ?: return null
+        val code = weatherCodes.getOrNull(index) ?: 0
+        val day = isDay.getOrNull(index) ?: true
+        return WeatherInfo(
+            cityName = cityName,
+            temperatureC = temp.toInt(),
+            condition = mapWmoCodeToCondition(code, day),
+            isLoading = false,
+            hasData = true,
+            errorMessage = null,
+            fetchedAtMillis = fetchedAtMillis,
+            isFromCache = isFromCache,
+        )
+    }
+}
 
 @Immutable
 data class CityLocation(

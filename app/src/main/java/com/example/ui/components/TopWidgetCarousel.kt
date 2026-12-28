@@ -218,10 +218,15 @@ private fun TimeDateWeatherWidget(
                     .semantics { contentDescription = weatherCd },
             )
             Spacer(modifier = Modifier.width(6.dp))
-            val weatherLabel = when {
+            val baseWeatherLabel = when {
                 weather.hasData -> "${weather.temperatureC}° ${weather.cityName}"
                 weather.isLoading -> weather.cityName
                 else -> stringResource(R.string.widget_weather_unavailable)
+            }
+            val weatherLabel = if (weather.hasData && weather.isFromCache) {
+                "$baseWeatherLabel · ${stringResource(R.string.widget_weather_cached)}"
+            } else {
+                baseWeatherLabel
             }
             Text(
                 text = weatherLabel,

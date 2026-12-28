@@ -8,10 +8,31 @@ import retrofit2.Retrofit
 import retrofit2.converter.moshi.MoshiConverterFactory
 import retrofit2.http.GET
 import retrofit2.http.Query
+import java.time.LocalDateTime
+import java.time.ZoneOffset
 import java.util.concurrent.TimeUnit
+
+internal fun mapWmoCodeToCondition(code: Int, isDay: Boolean): WeatherCondition = when (code) {
+    0 -> if (isDay) WeatherCondition.CLEAR_DAY else WeatherCondition.CLEAR_NIGHT
+    1, 2 -> WeatherCondition.PARTLY_CLOUDY
+    3 -> WeatherCondition.CLOUDY
+    45, 48 -> WeatherCondition.FOG
+    51, 53, 55, 56, 57, 61, 63, 65, 66, 67, 80, 81, 82 -> WeatherCondition.RAIN
+    71, 73, 75, 77, 85, 86 -> WeatherCondition.SNOW
+    95, 96, 99 -> WeatherCondition.STORM
+    else -> if (isDay) WeatherCondition.PARTLY_CLOUDY else WeatherCondition.CLEAR_NIGHT
+}
 
 data class OpenMeteoForecastResponse(
     val current: OpenMeteoCurrent? = null,
+    val hourly: OpenMeteoHourly? = null,
+    @Json(name = "utc_offset_seconds") val utcOffsetSeconds: Int? = null,
+)
+
+data class OpenMeteoHourly(
+    val time: List<String>? = null,
+    @Json(name = "temperature_2m") val temperature2m: List<Double?>? = null,
+    @Json(name = "weather_code") val weatherCode: List<Int?>? = null,
 )
 
 data class OpenMeteoCurrent(
@@ -38,6 +59,8 @@ interface OpenMeteoForecastService {
         @Query("latitude") latitude: Double,
         @Query("longitude") longitude: Double,
         @Query("current") current: String = "temperature_2m,weather_code,is_day",
+        @Query("hourly") hourly: String = "temperature_2m,weather_code",
+        @Query("forecast_days") forecastDays: Int = 7,
         @Query("timezone") timezone: String = "auto",
     ): OpenMeteoForecastResponse
 }
@@ -76,20 +99,41 @@ class WeatherRepository {
         .build()
         .create(OpenMeteoGeocodingService::class.java)
 
-    suspend fun fetchWeather(cityName: String, latitude: Double, longitude: Double): Result<WeatherInfo> =
+    suspend fun fetchForecast(cityName: String, latitude: Double, longitude: Double): Result<CachedWeatherForecast> =
         runCatching {
             val response = forecastApi.getCurrentWeather(latitude = latitude, longitude = longitude)
-            val current = response.current ?: error("Empty forecast")
-            val temp = current.temperature2m?.toInt() ?: error("Missing temperature")
-            val code = current.weatherCode ?: 0
-            val isDay = (current.isDay ?: 1) == 1
-            WeatherInfo(
+            val utcOffset = response.utcOffsetSeconds ?: 0
+            val zone = ZoneOffset.ofTotalSeconds(utcOffset)
+            val hourly = response.hourly
+            val times = mutableListOf<Long>()
+            val temps = mutableListOf<Double>()
+            val codes = mutableListOf<Int>()
+            val days = mutableListOf<Boolean>()
+            val rawTimes = hourly?.time.orEmpty()
+            val rawTemps = hourly?.temperature2m.orEmpty()
+            val rawCodes = hourly?.weatherCode.orEmpty()
+            for (i in rawTimes.indices) {
+                val temp = rawTemps.getOrNull(i) ?: continue
+                val parsed = runCatching { LocalDateTime.parse(rawTimes[i]) }.getOrNull() ?: continue
+                times += parsed.toEpochSecond(zone) * 1000L
+                temps += temp
+                codes += rawCodes.getOrNull(i) ?: 0
+                days += parsed.hour in 6..18
+            }
+            val current = response.current
+            CachedWeatherForecast(
                 cityName = cityName,
-                temperatureC = temp,
-                condition = mapWmoCode(code, isDay),
-                isLoading = false,
-                hasData = true,
-                errorMessage = null,
+                latitude = latitude,
+                longitude = longitude,
+                fetchedAtMillis = System.currentTimeMillis(),
+                utcOffsetSeconds = utcOffset,
+                timesMillis = times,
+                temperaturesC = temps,
+                weatherCodes = codes,
+                isDay = days,
+                currentTemperatureC = current?.temperature2m?.toInt(),
+                currentWeatherCode = current?.weatherCode,
+                currentIsDay = (current?.isDay ?: 1) == 1,
             )
         }
 
@@ -108,14 +152,4 @@ class WeatherRepository {
         }
     }
 
-    private fun mapWmoCode(code: Int, isDay: Boolean): WeatherCondition = when (code) {
-        0 -> if (isDay) WeatherCondition.CLEAR_DAY else WeatherCondition.CLEAR_NIGHT
-        1, 2 -> WeatherCondition.PARTLY_CLOUDY
-        3 -> WeatherCondition.CLOUDY
-        45, 48 -> WeatherCondition.FOG
-        51, 53, 55, 56, 57, 61, 63, 65, 66, 67, 80, 81, 82 -> WeatherCondition.RAIN
-        71, 73, 75, 77, 85, 86 -> WeatherCondition.SNOW
-        95, 96, 99 -> WeatherCondition.STORM
-        else -> if (isDay) WeatherCondition.PARTLY_CLOUDY else WeatherCondition.CLEAR_NIGHT
-    }
 }

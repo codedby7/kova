@@ -63,6 +63,7 @@ class KovaPreferencesRepository(private val context: Context) {
         val HAS_SEEN_DEFAULT_LAUNCHER_PROMPT = booleanPreferencesKey("has_seen_default_launcher_prompt")
         val WIDGET_CONTAINERS_JSON = stringPreferencesKey("widget_containers_json")
         val HOME_CANVAS_WIDGETS_JSON = stringPreferencesKey("home_canvas_widgets_json")
+        val WEATHER_CACHE_JSON = stringPreferencesKey("weather_cache_json")
     }
 
     val settingsFlow: Flow<LauncherSettings> = context.kovaDataStore.data.map { prefs ->
@@ -152,6 +153,14 @@ class KovaPreferencesRepository(private val context: Context) {
             isRunning = isRunning && remaining > 0L,
             endTimestampMs = endMs,
         )
+    }
+
+    val weatherCacheFlow: Flow<CachedWeatherForecast?> = context.kovaDataStore.data.map { prefs ->
+        decodeWeatherCache(prefs[Keys.WEATHER_CACHE_JSON])
+    }
+
+    suspend fun saveWeatherCache(cache: CachedWeatherForecast) {
+        context.kovaDataStore.edit { it[Keys.WEATHER_CACHE_JSON] = encodeWeatherCache(cache) }
     }
 
     suspend fun setDarkTheme(enabled: Boolean) {
@@ -798,5 +807,56 @@ class KovaPreferencesRepository(private val context: Context) {
                 }
             }
         }.getOrDefault(emptyList())
+    }
+
+    private fun encodeWeatherCache(cache: CachedWeatherForecast): String {
+        val obj = JSONObject()
+        obj.put("city", cache.cityName)
+        obj.put("lat", cache.latitude)
+        obj.put("lng", cache.longitude)
+        obj.put("fetchedAt", cache.fetchedAtMillis)
+        obj.put("utcOffset", cache.utcOffsetSeconds)
+        val times = JSONArray()
+        cache.timesMillis.forEach { times.put(it) }
+        obj.put("times", times)
+        val temps = JSONArray()
+        cache.temperaturesC.forEach { temps.put(it) }
+        obj.put("temps", temps)
+        val codes = JSONArray()
+        cache.weatherCodes.forEach { codes.put(it) }
+        obj.put("codes", codes)
+        val days = JSONArray()
+        cache.isDay.forEach { days.put(it) }
+        obj.put("days", days)
+        cache.currentTemperatureC?.let { obj.put("curTemp", it) }
+        cache.currentWeatherCode?.let { obj.put("curCode", it) }
+        obj.put("curIsDay", cache.currentIsDay)
+        return obj.toString()
+    }
+
+    private fun decodeWeatherCache(raw: String?): CachedWeatherForecast? {
+        if (raw.isNullOrBlank()) return null
+        return runCatching {
+            val obj = JSONObject(raw)
+            val timesArr = obj.optJSONArray("times") ?: JSONArray()
+            val tempsArr = obj.optJSONArray("temps") ?: JSONArray()
+            val codesArr = obj.optJSONArray("codes") ?: JSONArray()
+            val daysArr = obj.optJSONArray("days") ?: JSONArray()
+            val n = minOf(timesArr.length(), tempsArr.length(), codesArr.length(), daysArr.length())
+            CachedWeatherForecast(
+                cityName = obj.optString("city").ifBlank { return null },
+                latitude = obj.optDouble("lat"),
+                longitude = obj.optDouble("lng"),
+                fetchedAtMillis = obj.optLong("fetchedAt"),
+                utcOffsetSeconds = obj.optInt("utcOffset"),
+                timesMillis = List(n) { timesArr.optLong(it) },
+                temperaturesC = List(n) { tempsArr.optDouble(it) },
+                weatherCodes = List(n) { codesArr.optInt(it) },
+                isDay = List(n) { daysArr.optBoolean(it, true) },
+                currentTemperatureC = if (obj.has("curTemp") && !obj.isNull("curTemp")) obj.optInt("curTemp") else null,
+                currentWeatherCode = if (obj.has("curCode") && !obj.isNull("curCode")) obj.optInt("curCode") else null,
+                currentIsDay = obj.optBoolean("curIsDay", true),
+            )
+        }.getOrNull()
     }
 }
