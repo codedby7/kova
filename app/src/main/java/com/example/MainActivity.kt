@@ -37,6 +37,10 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalView
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.WindowInsetsControllerCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
@@ -130,6 +134,21 @@ class MainActivity : ComponentActivity() {
                     SystemBarStyle.light(Color.TRANSPARENT, Color.TRANSPARENT)
                 }
                 enableEdgeToEdge(statusBarStyle = style, navigationBarStyle = style)
+            }
+
+            // While sleeping the screen must look completely off: hide the
+            // system bars, restore them on wake.
+            val localView = LocalView.current
+            LaunchedEffect(uiState.isSleeping) {
+                val window = (localView.context as Activity).window
+                val controller = WindowCompat.getInsetsController(window, localView)
+                if (uiState.isSleeping) {
+                    controller.systemBarsBehavior =
+                        WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+                    controller.hide(WindowInsetsCompat.Type.systemBars())
+                } else {
+                    controller.show(WindowInsetsCompat.Type.systemBars())
+                }
             }
 
             DisposableEffect(lifecycleOwner) {
@@ -314,7 +333,6 @@ class MainActivity : ComponentActivity() {
                         },
                         onDoubleTapEmpty = { dispatchSlot(KovaGestureSlot.DOUBLE_TAP_EMPTY) },
                         onWakeFromSleep = { viewModel.wakeFromSleep() },
-                        onEnableHardwareLock = { LauncherIntents.openAccessibilitySettings(context) },
                         onSwipeDownAnywhere = { dispatchSlot(KovaGestureSlot.SWIPE_DOWN_ANYWHERE) },
                         onSwipeDownTopRight = { dispatchSlot(KovaGestureSlot.SWIPE_DOWN_TOP_RIGHT) },
                         onSwipeUpDock = { dispatchSlot(KovaGestureSlot.SWIPE_UP_DOCK) },

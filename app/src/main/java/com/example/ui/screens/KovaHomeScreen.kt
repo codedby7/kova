@@ -1,5 +1,10 @@
 package com.example.ui.screens
 
+import android.content.BroadcastReceiver
+import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
+import android.os.Build
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Animatable
@@ -44,6 +49,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
@@ -124,7 +130,6 @@ fun KovaHomeScreen(
     onAddWidgetToContainer: (String) -> Unit,
     onDoubleTapEmpty: () -> Unit,
     onWakeFromSleep: () -> Unit,
-    onEnableHardwareLock: () -> Unit,
     onSwipeDownAnywhere: () -> Unit,
     onSwipeDownTopRight: () -> Unit,
     onSwipeUpDock: () -> Unit,
@@ -691,11 +696,37 @@ fun KovaHomeScreen(
             enter = fadeIn(animationSpec = tween(260)),
             exit = fadeOut(animationSpec = tween(200)),
         ) {
-            BackHandler(enabled = uiState.isSleeping) { /* Double-tap required to wake */ }
+            BackHandler(enabled = uiState.isSleeping) { /* Double-tap or power button required to wake */ }
+            // Power-button wake: pressing power turns the screen off, pressing
+            // it again turns the screen on (ACTION_SCREEN_ON) and dismisses
+            // the sleep overlay.
+            val sleepContext = LocalContext.current
+            DisposableEffect(uiState.isSleeping) {
+                if (!uiState.isSleeping) {
+                    onDispose { }
+                } else {
+                    val receiver = object : BroadcastReceiver() {
+                        override fun onReceive(context: Context?, intent: Intent?) {
+                            if (intent?.action == Intent.ACTION_SCREEN_ON) {
+                                onWakeFromSleep()
+                            }
+                        }
+                    }
+                    val filter = IntentFilter(Intent.ACTION_SCREEN_ON)
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                        sleepContext.registerReceiver(receiver, filter, Context.RECEIVER_EXPORTED)
+                    } else {
+                        @Suppress("UnspecifiedRegisterReceiverFlag")
+                        sleepContext.registerReceiver(receiver, filter)
+                    }
+                    onDispose {
+                        runCatching { sleepContext.unregisterReceiver(receiver) }
+                    }
+                }
+            }
             KovaSleepOverlay(
                 uiState = uiState,
                 onWake = onWakeFromSleep,
-                onEnableHardwareLock = onEnableHardwareLock,
             )
         }
     }
@@ -843,160 +874,60 @@ private fun DockPageRow(
 private fun KovaSleepOverlay(
     uiState: KovaHomeUiState,
     onWake: () -> Unit,
-    onEnableHardwareLock: () -> Unit,
 ) {
     val haptics = LocalHapticFeedback.current
     val hapticsEnabled by rememberUpdatedState(uiState.settings.hapticFeedbackOnGesture)
     val latestOnWake by rememberUpdatedState(onWake)
-    var hintPulseKey by remember { mutableIntStateOf(0) }
-    var lastTapFeedbackPos by remember { mutableStateOf<Offset?>(null) }
-    val hintAlpha = remember { Animatable(0.75f) }
-    val rippleAlpha = remember { Animatable(0f) }
-    val rippleRadiusFraction = remember { Animatable(0f) }
-
-    LaunchedEffect(hintPulseKey) {
-        if (hintPulseKey > 0) {
-            launch {
-                hintAlpha.snapTo(1f)
-                hintAlpha.animateTo(0.75f, animationSpec = tween(520))
-            }
-            launch {
-                rippleRadiusFraction.snapTo(0.2f)
-                rippleAlpha.snapTo(0.22f)
-                launch {
-                    rippleRadiusFraction.animateTo(1f, animationSpec = tween(360))
-                }
-                rippleAlpha.animateTo(0f, animationSpec = tween(360))
-            }
-        }
-    }
-
-    val timeText = remember(uiState.nowMillis, uiState.settings.use24HourClock) {
-        val pattern = if (uiState.settings.use24HourClock) "HH:mm" else "h:mm"
-        SimpleDateFormat(pattern, Locale.getDefault()).format(Date(uiState.nowMillis))
-    }
 
     val density = LocalDensity.current
-    val perTapSlopPx = with(density) { 40.dp.toPx() }
-    val doubleTapDistancePx = with(density) { 160.dp.toPx() }
-    val rippleMaxRadiusPx = with(density) { 54.dp.toPx() }
-    val doubleTapWindowMs = 750L
 
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(Color(0xFF060605))
+            .background(Color.Black)
             .pointerInput(Unit) {
-                var lastTapUpTimeMs = 0L
-                var lastTapPos = Offset.Zero
+                // Tolerant double-tap: count taps by their lift (up) time and
+                // position, with a generous window, so natural finger drift
+                // during a press does not cancel the wake.
+                var lastUpTimeMs = 0L
+                var lastUpPos = Offset.Zero
+                val doubleTapWindowMs = 750L
+                val doubleTapDistancePx = with(density) { 160.dp.toPx() }
 
                 awaitEachGesture {
-                    val down = awaitFirstDown(requireUnconsumed = true)
+                    val down = awaitFirstDown(requireUnconsumed = false)
                     down.consume()
-                    val startPos = down.position
-                    val downTimeMs = System.currentTimeMillis()
-                    var movedTooFar = false
-                    var isMultiTouch = false
-
+                    var upPos = down.position
                     while (true) {
                         val event = awaitPointerEvent()
                         val pressed = event.changes.filter { it.pressed }
                         if (pressed.isEmpty()) {
-                            event.changes.forEach { it.consume() }
+                            val upChange = event.changes.firstOrNull { it.id == down.id }
+                                ?: event.changes.firstOrNull()
+                            if (upChange != null) {
+                                upPos = upChange.position
+                                upChange.consume()
+                            }
                             break
                         }
-                        if (pressed.size > 1) {
-                            isMultiTouch = true
-                            lastTapUpTimeMs = 0L
-                        } else if (!isMultiTouch) {
-                            val change = pressed.first()
-                            change.consume()
-                            val pos = change.position
-                            if (hypot(pos.x - startPos.x, pos.y - startPos.y) > perTapSlopPx) {
-                                movedTooFar = true
-                            }
-                        }
+                        pressed.forEach { it.consume() }
                     }
 
-                    if (isMultiTouch || movedTooFar) {
-                        lastTapUpTimeMs = 0L
-                        return@awaitEachGesture
-                    }
-
-                    val elapsed = downTimeMs - lastTapUpTimeMs
-                    val dist = hypot(startPos.x - lastTapPos.x, startPos.y - lastTapPos.y)
-                    if (lastTapUpTimeMs > 0L && elapsed in 0L..doubleTapWindowMs && dist <= doubleTapDistancePx) {
-                        lastTapUpTimeMs = 0L
+                    val now = System.currentTimeMillis()
+                    val elapsed = now - lastUpTimeMs
+                    val dist = hypot(upPos.x - lastUpPos.x, upPos.y - lastUpPos.y)
+                    if (lastUpTimeMs > 0L && elapsed in 0L..doubleTapWindowMs && dist <= doubleTapDistancePx) {
+                        lastUpTimeMs = 0L
                         if (hapticsEnabled) {
                             haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                         }
                         latestOnWake()
                     } else {
-                        lastTapUpTimeMs = System.currentTimeMillis()
-                        lastTapPos = startPos
-                        lastTapFeedbackPos = startPos
-                        hintPulseKey++
+                        lastUpTimeMs = now
+                        lastUpPos = upPos
                     }
                 }
             }
             .testTag("sleep_overlay"),
-    ) {
-        val tapPos = lastTapFeedbackPos
-        if (tapPos != null && rippleAlpha.value > 0.005f) {
-            Canvas(modifier = Modifier.fillMaxSize()) {
-                drawCircle(
-                    color = Color(0xFFCFCBC0).copy(alpha = rippleAlpha.value),
-                    radius = rippleMaxRadiusPx * rippleRadiusFraction.value,
-                    center = tapPos,
-                    style = Stroke(width = 1.5.dp.toPx()),
-                )
-            }
-        }
-
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .statusBarsPadding()
-                .navigationBarsPadding()
-                .padding(horizontal = 32.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.Center,
-        ) {
-            KovaMoonIcon(
-                color = Color(0xFF9C988E),
-                modifier = Modifier.size(34.dp),
-                strokeDp = 1.4.dp,
-            )
-            Spacer(modifier = Modifier.height(18.dp))
-            Text(
-                text = timeText,
-                style = MaterialTheme.typography.displayMedium.copy(
-                    fontWeight = FontWeight.Light,
-                    fontSize = 44.sp,
-                    fontFeatureSettings = "tnum",
-                ),
-                color = Color(0xFFCFCBC0),
-            )
-            Spacer(modifier = Modifier.height(12.dp))
-            Text(
-                text = stringResource(R.string.sleep_tap_to_wake),
-                style = MaterialTheme.typography.bodySmall,
-                color = Color(0xFF8C887F),
-                modifier = Modifier.alpha(hintAlpha.value),
-            )
-            if (!uiState.accessibilityEnabled) {
-                Spacer(modifier = Modifier.height(28.dp))
-                TextButton(
-                    onClick = onEnableHardwareLock,
-                    modifier = Modifier.testTag("enable_hardware_lock_button"),
-                ) {
-                    Text(
-                        text = stringResource(R.string.sleep_enable_lock),
-                        style = MaterialTheme.typography.labelLarge,
-                        color = Color(0xFF9C988E),
-                    )
-                }
-            }
-        }
-    }
+    )
 }

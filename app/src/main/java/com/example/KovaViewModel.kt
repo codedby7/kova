@@ -681,13 +681,11 @@ class KovaViewModel(application: Application) : AndroidViewModel(application) {
     fun mediaPlayPause() = KovaMediaListenerService.sendPlayPause(getApplication())
     fun mediaNext() = KovaMediaListenerService.sendNext(getApplication())
 
-    // Sleep gesture
+    // Sleep gesture: always show the in-app overlay. A hardware lock powers
+    // the screen off, where no tap can ever wake the device, so it is not
+    // used here; the overlay can be woken by double-tap or power button.
     fun triggerSleep() {
-        refreshSystemFlags()
-        val locked = KovaAccessibilityService.tryLockScreen()
-        if (!locked) {
-            _isSleeping.value = true
-        }
+        _isSleeping.value = true
     }
 
     fun wakeFromSleep() {
