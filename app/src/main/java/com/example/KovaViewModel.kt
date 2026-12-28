@@ -257,6 +257,7 @@ class KovaViewModel(application: Application) : AndroidViewModel(application) {
     init {
         startClockTicker()
         viewModelScope.launch {
+            prefsRepo.ensureMigrated()
             notesRepo.seedIfEmpty()
         }
         viewModelScope.launch {
@@ -414,6 +415,18 @@ class KovaViewModel(application: Application) : AndroidViewModel(application) {
             _citySearchError.value = null
             closeSheet()
         }
+    }
+
+    suspend fun exportEncryptedBackup(password: String): String =
+        prefsRepo.exportEncryptedBackup(password)
+
+    suspend fun importEncryptedBackup(envelope: String, password: String): Boolean {
+        val restored = prefsRepo.importEncryptedBackup(envelope, password)
+        if (restored) {
+            refreshWeather()
+            refreshInstalledApps()
+        }
+        return restored
     }
 
     // Notes

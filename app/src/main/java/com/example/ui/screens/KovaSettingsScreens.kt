@@ -1,6 +1,8 @@
 package com.example.ui.screens
 
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -34,19 +36,31 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.ui.draw.clip
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import kotlinx.coroutines.launch
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -263,9 +277,71 @@ fun KovaGeneralSettingsScreen(
     onOpenHomeSettings: () -> Unit,
     onOpenAccessibilitySettings: () -> Unit,
     onOpenMediaListenerSettings: () -> Unit,
+    onExportEncryptedBackup: suspend (String) -> String,
+    onImportEncryptedBackup: suspend (String, String) -> Boolean,
+    onBackupMessage: (String) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val palette = KovaTokens.palette
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+
+    var backupBusy by remember { mutableStateOf(false) }
+    var showExportDialog by remember { mutableStateOf(false) }
+    var showImportDialog by remember { mutableStateOf(false) }
+    var exportPassword by remember { mutableStateOf("") }
+    var exportConfirmPassword by remember { mutableStateOf("") }
+    var importPassword by remember { mutableStateOf("") }
+    var pendingExportPassword by remember { mutableStateOf("") }
+    var pendingImportPassword by remember { mutableStateOf("") }
+
+    val exportLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.CreateDocument("application/json"),
+    ) { uri ->
+        if (uri != null && pendingExportPassword.isNotEmpty()) {
+            backupBusy = true
+            scope.launch {
+                try {
+                    val envelope = onExportEncryptedBackup(pendingExportPassword)
+                    context.contentResolver.openOutputStream(uri)?.use {
+                        it.write(envelope.toByteArray(Charsets.UTF_8))
+                    }
+                    onBackupMessage(context.getString(R.string.backup_export_done))
+                } catch (e: Exception) {
+                    onBackupMessage(context.getString(R.string.backup_failed))
+                } finally {
+                    pendingExportPassword = ""
+                    backupBusy = false
+                }
+            }
+        }
+    }
+
+    val importLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.OpenDocument(),
+    ) { uri ->
+        if (uri != null && pendingImportPassword.isNotEmpty()) {
+            backupBusy = true
+            scope.launch {
+                try {
+                    val text = context.contentResolver.openInputStream(uri)
+                        ?.bufferedReader(Charsets.UTF_8)?.use { it.readText() }
+                        .orEmpty()
+                    val restored = onImportEncryptedBackup(text, pendingImportPassword)
+                    onBackupMessage(
+                        context.getString(
+                            if (restored) R.string.backup_import_done else R.string.backup_failed,
+                        ),
+                    )
+                } catch (e: Exception) {
+                    onBackupMessage(context.getString(R.string.backup_failed))
+                } finally {
+                    pendingImportPassword = ""
+                    backupBusy = false
+                }
+            }
+        }
+    }
 
     BackHandler { onBack() }
 
@@ -374,9 +450,159 @@ fun KovaGeneralSettingsScreen(
                     }
                 }
 
+                // Backup Section (local encrypted file, no cloud)
+                item {
+                    SettingsSectionCard(title = stringResource(R.string.backup_section)) {
+                        FullSettingsActionRow(
+                            title = stringResource(R.string.backup_export_title),
+                            subtitle = if (backupBusy) {
+                                stringResource(R.string.backup_working)
+                            } else {
+                                stringResource(R.string.backup_export_subtitle)
+                            },
+                            onClick = { if (!backupBusy) showExportDialog = true },
+                        )
+                        HorizontalDivider(color = palette.hairline.copy(alpha = 0.55f))
+                        FullSettingsActionRow(
+                            title = stringResource(R.string.backup_import_title),
+                            subtitle = stringResource(R.string.backup_import_subtitle),
+                            onClick = { if (!backupBusy) showImportDialog = true },
+                        )
+                    }
+                }
+
                 item { Spacer(modifier = Modifier.height(12.dp)) }
             }
         }
+    }
+
+    if (showExportDialog) {
+        AlertDialog(
+            onDismissRequest = {
+                showExportDialog = false
+                exportPassword = ""
+                exportConfirmPassword = ""
+            },
+            title = { Text(stringResource(R.string.backup_export_title)) },
+            text = {
+                Column {
+                    Text(
+                        text = stringResource(R.string.backup_password_hint),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = palette.inkMuted,
+                    )
+                    Spacer(modifier = Modifier.height(12.dp))
+                    OutlinedTextField(
+                        value = exportPassword,
+                        onValueChange = { exportPassword = it },
+                        label = { Text(stringResource(R.string.backup_password_label)) },
+                        singleLine = true,
+                        visualTransformation = PasswordVisualTransformation(),
+                        modifier = Modifier.fillMaxWidth().testTag("backup_export_password"),
+                    )
+                    Spacer(modifier = Modifier.height(10.dp))
+                    OutlinedTextField(
+                        value = exportConfirmPassword,
+                        onValueChange = { exportConfirmPassword = it },
+                        label = { Text(stringResource(R.string.backup_password_confirm_label)) },
+                        singleLine = true,
+                        visualTransformation = PasswordVisualTransformation(),
+                        modifier = Modifier.fillMaxWidth().testTag("backup_export_confirm_password"),
+                    )
+                    if (exportConfirmPassword.isNotEmpty() && exportPassword != exportConfirmPassword) {
+                        Spacer(modifier = Modifier.height(8.dp))
+                        Text(
+                            text = stringResource(R.string.backup_password_mismatch),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.error,
+                        )
+                    } else if (exportPassword.isNotEmpty() && exportPassword.length < 8) {
+                        Spacer(modifier = Modifier.height(8.dp))
+                        Text(
+                            text = stringResource(R.string.backup_password_short),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.error,
+                        )
+                    }
+                }
+            },
+            confirmButton = {
+                Button(
+                    enabled = exportPassword.length >= 8 && exportPassword == exportConfirmPassword,
+                    onClick = {
+                        pendingExportPassword = exportPassword
+                        exportPassword = ""
+                        exportConfirmPassword = ""
+                        showExportDialog = false
+                        exportLauncher.launch("kova-backup.json")
+                    },
+                ) {
+                    Text(stringResource(R.string.backup_export_confirm))
+                }
+            },
+            dismissButton = {
+                TextButton(
+                    onClick = {
+                        showExportDialog = false
+                        exportPassword = ""
+                        exportConfirmPassword = ""
+                    },
+                ) {
+                    Text(stringResource(android.R.string.cancel))
+                }
+            },
+        )
+    }
+
+    if (showImportDialog) {
+        AlertDialog(
+            onDismissRequest = {
+                showImportDialog = false
+                importPassword = ""
+            },
+            title = { Text(stringResource(R.string.backup_import_title)) },
+            text = {
+                Column {
+                    Text(
+                        text = stringResource(R.string.backup_password_hint),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = palette.inkMuted,
+                    )
+                    Spacer(modifier = Modifier.height(12.dp))
+                    OutlinedTextField(
+                        value = importPassword,
+                        onValueChange = { importPassword = it },
+                        label = { Text(stringResource(R.string.backup_password_label)) },
+                        singleLine = true,
+                        visualTransformation = PasswordVisualTransformation(),
+                        modifier = Modifier.fillMaxWidth().testTag("backup_import_password"),
+                    )
+                }
+            },
+            confirmButton = {
+                Button(
+                    enabled = importPassword.isNotEmpty(),
+                    onClick = {
+                        pendingImportPassword = importPassword
+                        importPassword = ""
+                        showImportDialog = false
+                        importLauncher.launch(arrayOf("application/json", "text/plain"))
+                    },
+                ) {
+                    Text(stringResource(R.string.backup_import_confirm))
+                }
+            },
+            dismissButton = {
+                TextButton(
+                    onClick = {
+                        showImportDialog = false
+                        importPassword = ""
+                    },
+                ) {
+                    Text(stringResource(android.R.string.cancel))
+                }
+            },
+        )
     }
 }
 

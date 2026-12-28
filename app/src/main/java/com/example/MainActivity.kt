@@ -507,6 +507,11 @@ class MainActivity : ComponentActivity() {
                                     onOpenHomeSettings = { LauncherIntents.openHomeSettings(context) },
                                     onOpenAccessibilitySettings = { LauncherIntents.openAccessibilitySettings(context) },
                                     onOpenMediaListenerSettings = { LauncherIntents.openNotificationListenerSettings(context) },
+                                    onExportEncryptedBackup = { password -> viewModel.exportEncryptedBackup(password) },
+                                    onImportEncryptedBackup = { envelope, password ->
+                                        viewModel.importEncryptedBackup(envelope, password)
+                                    },
+                                    onBackupMessage = { showMessage(it) },
                                 )
 
                                 KovaAppRoute.THEME_STUDIO -> KovaThemesScreen(

@@ -39,15 +39,40 @@ interface NoteDao {
 
     @Query("SELECT COUNT(*) FROM quick_notes")
     suspend fun count(): Int
+
+    @Query("SELECT * FROM quick_notes ORDER BY id")
+    suspend fun getAllOnce(): List<NoteEntity>
+
+    @Query("DELETE FROM quick_notes")
+    suspend fun deleteAll()
+}
+
+@Entity(tableName = "settings_store")
+data class SettingsEntity(
+    @PrimaryKey val id: Int,
+    val payloadJson: String,
+)
+
+@Dao
+interface SettingsDao {
+    @Query("SELECT * FROM settings_store WHERE id = 1")
+    fun observeSettings(): Flow<SettingsEntity?>
+
+    @Query("SELECT * FROM settings_store WHERE id = 1")
+    suspend fun getSettingsOnce(): SettingsEntity?
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsert(entity: SettingsEntity)
 }
 
 @Database(
-    entities = [NoteEntity::class],
+    entities = [NoteEntity::class, SettingsEntity::class],
     version = 1,
     exportSchema = false,
 )
 abstract class KovaDatabase : RoomDatabase() {
     abstract fun noteDao(): NoteDao
+    abstract fun settingsDao(): SettingsDao
 
     companion object {
         @Volatile
@@ -55,11 +80,20 @@ abstract class KovaDatabase : RoomDatabase() {
 
         fun getInstance(context: Context): KovaDatabase =
             instance ?: synchronized(this) {
-                instance ?: Room.databaseBuilder(
-                    context.applicationContext,
-                    KovaDatabase::class.java,
-                    "kova_launcher.db",
-                ).build().also { instance = it }
+                instance ?: run {
+                    val appContext = context.applicationContext
+                    System.loadLibrary("sqlcipher")
+                    val passphrase = SecureKeyManager.getOrCreatePassphrase(appContext)
+                    Room.databaseBuilder(
+                        appContext,
+                        KovaDatabase::class.java,
+                        "kova_secure.db",
+                    )
+                        .openHelperFactory(
+                            net.zetetic.database.sqlcipher.SupportOpenHelperFactory(passphrase),
+                        )
+                        .build()
+                }.also { instance = it }
             }
     }
 }

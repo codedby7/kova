@@ -1,24 +1,25 @@
 package com.example.data
 
 import android.content.Context
-import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.doublePreferencesKey
-import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.core.stringSetPreferencesKey
-import androidx.datastore.preferences.preferencesDataStore
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
 
-private val Context.kovaDataStore: DataStore<Preferences> by preferencesDataStore(name = "kova_prefs")
-
 class KovaPreferencesRepository(private val context: Context) {
+
+    private val store = SecureSettingsStore(context.applicationContext)
+
+    suspend fun ensureMigrated() = store.ensureMigrated()
 
     private object Keys {
         val DARK_THEME = booleanPreferencesKey("dark_theme")
@@ -66,7 +67,7 @@ class KovaPreferencesRepository(private val context: Context) {
         val WEATHER_CACHE_JSON = stringPreferencesKey("weather_cache_json")
     }
 
-    val settingsFlow: Flow<LauncherSettings> = context.kovaDataStore.data.map { prefs ->
+    val settingsFlow: Flow<LauncherSettings> = store.data.map { prefs ->
         val recents = prefs[Keys.RECENT_PACKAGES]
             ?.split("|")
             ?.filter { it.isNotBlank() }
@@ -136,7 +137,7 @@ class KovaPreferencesRepository(private val context: Context) {
         )
     }
 
-    val focusFlow: Flow<FocusRoutine> = context.kovaDataStore.data.map { prefs ->
+    val focusFlow: Flow<FocusRoutine> = store.data.map { prefs ->
         val totalMins = prefs[Keys.FOCUS_TOTAL_MINUTES] ?: 45
         val isRunning = prefs[Keys.FOCUS_RUNNING] ?: false
         val endMs = prefs[Keys.FOCUS_END_MS] ?: 0L
@@ -155,39 +156,88 @@ class KovaPreferencesRepository(private val context: Context) {
         )
     }
 
-    val weatherCacheFlow: Flow<CachedWeatherForecast?> = context.kovaDataStore.data.map { prefs ->
+    val weatherCacheFlow: Flow<CachedWeatherForecast?> = store.data.map { prefs ->
         decodeWeatherCache(prefs[Keys.WEATHER_CACHE_JSON])
     }
 
     suspend fun saveWeatherCache(cache: CachedWeatherForecast) {
-        context.kovaDataStore.edit { it[Keys.WEATHER_CACHE_JSON] = encodeWeatherCache(cache) }
+        store.edit { it[Keys.WEATHER_CACHE_JSON] = encodeWeatherCache(cache) }
     }
 
+    suspend fun exportEncryptedBackup(password: String): String =
+        withContext(Dispatchers.Default) {
+            ensureMigrated()
+            val notes = KovaDatabase.getInstance(context).noteDao().getAllOnce()
+            val payload = JSONObject()
+            payload.put("format", "kova-backup-payload")
+            payload.put("version", 1)
+            payload.put("exportedAt", System.currentTimeMillis())
+            payload.put("settings", JSONObject(store.exportSettingsPayload()))
+            val notesArr = JSONArray()
+            notes.forEach { note ->
+                val item = JSONObject()
+                item.put("id", note.id)
+                item.put("text", note.text)
+                item.put("isDone", note.isDone)
+                item.put("createdAt", note.createdAt)
+                notesArr.put(item)
+            }
+            payload.put("notes", notesArr)
+            BackupCrypto.encrypt(payload.toString().toByteArray(Charsets.UTF_8), password)
+        }
+
+    suspend fun importEncryptedBackup(envelope: String, password: String): Boolean =
+        withContext(Dispatchers.Default) {
+            val plain = BackupCrypto.decrypt(envelope, password)
+            val payload = JSONObject(String(plain, Charsets.UTF_8))
+            require(payload.optString("format") == "kova-backup-payload") { "Not a Kova backup payload" }
+            val settingsJson = payload.getJSONObject("settings").toString()
+            val notesArr = payload.optJSONArray("notes") ?: JSONArray()
+            val notes = buildList {
+                for (i in 0 until notesArr.length()) {
+                    val item = notesArr.optJSONObject(i) ?: continue
+                    add(
+                        NoteEntity(
+                            id = item.optLong("id"),
+                            text = item.optString("text"),
+                            isDone = item.optBoolean("isDone"),
+                            createdAt = item.optLong("createdAt"),
+                        ),
+                    )
+                }
+            }
+            store.importSettingsPayload(settingsJson)
+            val dao = KovaDatabase.getInstance(context).noteDao()
+            dao.deleteAll()
+            notes.forEach { dao.insert(it) }
+            true
+        }
+
     suspend fun setDarkTheme(enabled: Boolean) {
-        context.kovaDataStore.edit { it[Keys.DARK_THEME] = enabled }
+        store.edit { it[Keys.DARK_THEME] = enabled }
     }
 
     suspend fun setTheme(themeId: String, darkMode: Boolean) {
-        context.kovaDataStore.edit {
+        store.edit {
             it[Keys.ACTIVE_THEME_ID] = themeId
             it[Keys.DARK_THEME] = darkMode
         }
     }
 
     suspend fun setMindfulPauseEnabled(enabled: Boolean) {
-        context.kovaDataStore.edit { it[Keys.MINDFUL_PAUSE_ENABLED] = enabled }
+        store.edit { it[Keys.MINDFUL_PAUSE_ENABLED] = enabled }
     }
 
     suspend fun setMindfulPauseMessage(message: String) {
         val cleaned = message.trim()
-        context.kovaDataStore.edit { prefs ->
+        store.edit { prefs ->
             if (cleaned.isEmpty()) prefs.remove(Keys.MINDFUL_PAUSE_MESSAGE)
             else prefs[Keys.MINDFUL_PAUSE_MESSAGE] = cleaned
         }
     }
 
     suspend fun togglePausedCategory(categoryId: String) {
-        context.kovaDataStore.edit { prefs ->
+        store.edit { prefs ->
             val current = (prefs[Keys.PAUSED_CATEGORIES] ?: setOf("communication")).toMutableSet()
             if (categoryId in current) current.remove(categoryId) else current.add(categoryId)
             prefs[Keys.PAUSED_CATEGORIES] = current
@@ -195,7 +245,7 @@ class KovaPreferencesRepository(private val context: Context) {
     }
 
     suspend fun setCategoryLimitMinutes(categoryId: String, minutes: Int) {
-        context.kovaDataStore.edit { prefs ->
+        store.edit { prefs ->
             val current = (decodeIntMap(prefs[Keys.CATEGORY_LIMITS_JSON])
                 ?: LauncherSettings.defaultCategoryLimits).toMutableMap()
             current[categoryId] = minutes.coerceAtLeast(0)
@@ -205,7 +255,7 @@ class KovaPreferencesRepository(private val context: Context) {
 
     suspend fun setAppLimitMinutes(packageName: String, minutes: Int) {
         if (packageName.isBlank()) return
-        context.kovaDataStore.edit { prefs ->
+        store.edit { prefs ->
             val current = decodeIntMap(prefs[Keys.APP_LIMITS_JSON]).orEmpty().toMutableMap()
             if (minutes <= 0) {
                 current.remove(packageName)
@@ -218,7 +268,7 @@ class KovaPreferencesRepository(private val context: Context) {
 
     suspend fun togglePausedApp(packageName: String) {
         if (packageName.isBlank()) return
-        context.kovaDataStore.edit { prefs ->
+        store.edit { prefs ->
             val current = prefs[Keys.PAUSED_APPS].orEmpty().toMutableSet()
             if (packageName in current) current.remove(packageName) else current.add(packageName)
             prefs[Keys.PAUSED_APPS] = current
@@ -226,7 +276,7 @@ class KovaPreferencesRepository(private val context: Context) {
     }
 
     suspend fun setGestureAssignment(slotId: String, actionId: String) {
-        context.kovaDataStore.edit { prefs ->
+        store.edit { prefs ->
             val current = decodeStringMap(prefs[Keys.GESTURE_ASSIGNMENTS_JSON])
                 .ifEmpty { KovaGestureCatalog.defaultAssignments }
                 .toMutableMap()
@@ -236,7 +286,7 @@ class KovaPreferencesRepository(private val context: Context) {
     }
 
     suspend fun setDrawGestureAppPackage(packageName: String) {
-        context.kovaDataStore.edit { prefs ->
+        store.edit { prefs ->
             val cleaned = packageName.trim()
             if (cleaned.isEmpty()) prefs.remove(Keys.DRAW_GESTURE_APP_PKG)
             else prefs[Keys.DRAW_GESTURE_APP_PKG] = cleaned
@@ -244,59 +294,59 @@ class KovaPreferencesRepository(private val context: Context) {
     }
 
     suspend fun setHapticFeedbackOnGesture(enabled: Boolean) {
-        context.kovaDataStore.edit { it[Keys.HAPTIC_ON_GESTURE] = enabled }
+        store.edit { it[Keys.HAPTIC_ON_GESTURE] = enabled }
     }
 
     suspend fun setGestureConflictDetection(enabled: Boolean) {
-        context.kovaDataStore.edit { it[Keys.GESTURE_CONFLICT_DETECTION] = enabled }
+        store.edit { it[Keys.GESTURE_CONFLICT_DETECTION] = enabled }
     }
 
     suspend fun setHasSeenDefaultLauncherPrompt(seen: Boolean) {
-        context.kovaDataStore.edit { it[Keys.HAS_SEEN_DEFAULT_LAUNCHER_PROMPT] = seen }
+        store.edit { it[Keys.HAS_SEEN_DEFAULT_LAUNCHER_PROMPT] = seen }
     }
 
     suspend fun setWidgetContainers(containers: List<WidgetContainerSlot>) {
-        context.kovaDataStore.edit { prefs ->
+        store.edit { prefs ->
             prefs[Keys.WIDGET_CONTAINERS_JSON] = encodeWidgetContainers(containers)
         }
     }
 
     suspend fun setHomeCanvasWidgets(widgets: List<HomeCanvasWidget>) {
-        context.kovaDataStore.edit { prefs ->
+        store.edit { prefs ->
             prefs[Keys.HOME_CANVAS_WIDGETS_JSON] = encodeHomeCanvasWidgets(widgets)
         }
     }
 
     suspend fun setUse24HourClock(enabled: Boolean) {
-        context.kovaDataStore.edit { it[Keys.USE_24H] = enabled }
+        store.edit { it[Keys.USE_24H] = enabled }
     }
 
     suspend fun setShowGestureHints(enabled: Boolean) {
-        context.kovaDataStore.edit { it[Keys.SHOW_HINTS] = enabled }
+        store.edit { it[Keys.SHOW_HINTS] = enabled }
     }
 
     suspend fun setAutoGroupApps(enabled: Boolean) {
-        context.kovaDataStore.edit { it[Keys.AUTO_GROUP_APPS] = enabled }
+        store.edit { it[Keys.AUTO_GROUP_APPS] = enabled }
     }
 
     suspend fun setShowCategoryLabels(enabled: Boolean) {
-        context.kovaDataStore.edit { it[Keys.SHOW_CATEGORY_LABELS] = enabled }
+        store.edit { it[Keys.SHOW_CATEGORY_LABELS] = enabled }
     }
 
     suspend fun setShowFrequentRow(enabled: Boolean) {
-        context.kovaDataStore.edit { it[Keys.SHOW_FREQUENT_ROW] = enabled }
+        store.edit { it[Keys.SHOW_FREQUENT_ROW] = enabled }
     }
 
     suspend fun setDefaultDrawerViewMode(mode: DrawerViewMode) {
-        context.kovaDataStore.edit { it[Keys.DEFAULT_DRAWER_VIEW_MODE] = mode.name }
+        store.edit { it[Keys.DEFAULT_DRAWER_VIEW_MODE] = mode.name }
     }
 
     suspend fun setCategoryNavStyle(style: CategoryNavStyle) {
-        context.kovaDataStore.edit { it[Keys.CATEGORY_NAV_STYLE] = style.name }
+        store.edit { it[Keys.CATEGORY_NAV_STYLE] = style.name }
     }
 
     suspend fun toggleHiddenCategory(categoryId: String) {
-        context.kovaDataStore.edit { prefs ->
+        store.edit { prefs ->
             val current = prefs[Keys.HIDDEN_CATEGORIES].orEmpty().toMutableSet()
             if (categoryId in current) current.remove(categoryId) else current.add(categoryId)
             prefs[Keys.HIDDEN_CATEGORIES] = current
@@ -305,7 +355,7 @@ class KovaPreferencesRepository(private val context: Context) {
 
     suspend fun toggleHiddenApp(packageName: String) {
         if (packageName.isBlank()) return
-        context.kovaDataStore.edit { prefs ->
+        store.edit { prefs ->
             val current = prefs[Keys.HIDDEN_APP_PACKAGES].orEmpty().toMutableSet()
             if (packageName in current) current.remove(packageName) else current.add(packageName)
             prefs[Keys.HIDDEN_APP_PACKAGES] = current
@@ -313,14 +363,14 @@ class KovaPreferencesRepository(private val context: Context) {
     }
 
     suspend fun setCategoryOrder(order: List<String>) {
-        context.kovaDataStore.edit { prefs ->
+        store.edit { prefs ->
             prefs[Keys.CATEGORY_ORDER] = encodeStringList(order)
         }
     }
 
     suspend fun updateContainerMeta(containerId: String, newName: String, iconKey: String) {
         val cleaned = newName.trim()
-        context.kovaDataStore.edit { prefs ->
+        store.edit { prefs ->
             val renames = decodeStringMap(prefs[Keys.CATEGORY_RENAMES]).toMutableMap()
             if (cleaned.isEmpty()) renames.remove(containerId) else renames[containerId] = cleaned
             prefs[Keys.CATEGORY_RENAMES] = encodeStringMap(renames)
@@ -350,7 +400,7 @@ class KovaPreferencesRepository(private val context: Context) {
             packageNames = emptySet(),
             iconKey = iconKey.ifBlank { "folder" },
         )
-        context.kovaDataStore.edit { prefs ->
+        store.edit { prefs ->
             val list = decodeCustomContainers(prefs[Keys.CUSTOM_CONTAINERS]).toMutableList()
             list.add(created)
             prefs[Keys.CUSTOM_CONTAINERS] = encodeCustomContainers(list)
@@ -364,7 +414,7 @@ class KovaPreferencesRepository(private val context: Context) {
     }
 
     suspend fun deleteContainer(containerId: String, isCustom: Boolean) {
-        context.kovaDataStore.edit { prefs ->
+        store.edit { prefs ->
             if (isCustom) {
                 val list = decodeCustomContainers(prefs[Keys.CUSTOM_CONTAINERS])
                     .filterNot { it.id == containerId }
@@ -402,7 +452,7 @@ class KovaPreferencesRepository(private val context: Context) {
     }
 
     suspend fun restoreDefaultContainers() {
-        context.kovaDataStore.edit { prefs ->
+        store.edit { prefs ->
             prefs.remove(Keys.DELETED_CATEGORIES)
             val builtInIds = AppCategory.entries.map { it.id }.toSet()
             val hidden = prefs[Keys.HIDDEN_CATEGORIES].orEmpty().filterNot { it in builtInIds }.toSet()
@@ -414,7 +464,7 @@ class KovaPreferencesRepository(private val context: Context) {
      * Adds or removes an app in ANY container (default or custom).
      */
     suspend fun setAppMembershipInContainer(containerId: String, packageName: String, include: Boolean) {
-        context.kovaDataStore.edit { prefs ->
+        store.edit { prefs ->
             val addedMap = decodeStringSetMap(prefs[Keys.CONTAINER_ADDED_APPS]).toMutableMap()
             val removedMap = decodeStringSetMap(prefs[Keys.CONTAINER_REMOVED_APPS]).toMutableMap()
             val addedSet = addedMap[containerId].orEmpty().toMutableSet()
@@ -448,13 +498,13 @@ class KovaPreferencesRepository(private val context: Context) {
 
     // Unlimited Home Dock items
     suspend fun setHomeDockItems(items: List<DockItem>) {
-        context.kovaDataStore.edit { prefs ->
+        store.edit { prefs ->
             prefs[Keys.HOME_DOCK_ITEMS] = encodeDockItems(items)
         }
     }
 
     suspend fun toggleHomeDockItem(item: DockItem) {
-        context.kovaDataStore.edit { prefs ->
+        store.edit { prefs ->
             val current = (decodeDockItems(prefs[Keys.HOME_DOCK_ITEMS]) ?: DockItem.defaults).toMutableList()
             val existingIdx = current.indexOfFirst { it.id == item.id }
             if (existingIdx >= 0) {
@@ -467,7 +517,7 @@ class KovaPreferencesRepository(private val context: Context) {
     }
 
     suspend fun removeHomeDockItem(itemId: String) {
-        context.kovaDataStore.edit { prefs ->
+        store.edit { prefs ->
             val current = (decodeDockItems(prefs[Keys.HOME_DOCK_ITEMS]) ?: DockItem.defaults)
                 .filterNot { it.id == itemId }
             prefs[Keys.HOME_DOCK_ITEMS] = encodeDockItems(current)
@@ -475,14 +525,14 @@ class KovaPreferencesRepository(private val context: Context) {
     }
 
     suspend fun resetHomeDock() {
-        context.kovaDataStore.edit { prefs ->
+        store.edit { prefs ->
             prefs.remove(Keys.HOME_DOCK_ITEMS)
         }
     }
 
     suspend fun recordAppLaunch(packageName: String) {
         if (packageName.isBlank()) return
-        context.kovaDataStore.edit { prefs ->
+        store.edit { prefs ->
             val currentRecents = prefs[Keys.RECENT_PACKAGES]
                 ?.split("|")
                 ?.filter { it.isNotBlank() && it != packageName }
@@ -512,7 +562,7 @@ class KovaPreferencesRepository(private val context: Context) {
     }
 
     suspend fun setCity(city: CityLocation) {
-        context.kovaDataStore.edit {
+        store.edit {
             it[Keys.CITY_NAME] = city.name
             it[Keys.LATITUDE] = city.latitude
             it[Keys.LONGITUDE] = city.longitude
@@ -520,7 +570,7 @@ class KovaPreferencesRepository(private val context: Context) {
     }
 
     suspend fun saveFocus(routine: FocusRoutine) {
-        context.kovaDataStore.edit {
+        store.edit {
             it[Keys.FOCUS_TITLE] = routine.title
             it[Keys.FOCUS_TOTAL_MINUTES] = routine.totalMinutes
             it[Keys.FOCUS_REMAINING_SECONDS] = routine.remainingSeconds
