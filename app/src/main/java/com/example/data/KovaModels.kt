@@ -2,14 +2,6 @@ package com.example.data
 
 import androidx.compose.runtime.Immutable
 
-@Immutable
-data class NoteItem(
-    val id: Long = 0L,
-    val text: String,
-    val isDone: Boolean = false,
-    val createdAt: Long = System.currentTimeMillis(),
-)
-
 enum class WeatherCondition {
     CLEAR_DAY,
     CLEAR_NIGHT,
@@ -124,7 +116,6 @@ data class MediaPlaybackState(
 enum class DockSlotType(val index: Int) {
     PHONE(0),
     MESSAGES(1),
-    NOTES(2),
     CAMERA(3),
 }
 

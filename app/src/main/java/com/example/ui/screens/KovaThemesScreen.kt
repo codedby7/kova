@@ -63,6 +63,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.R
+import com.example.data.DockSlotType
 import com.example.data.KovaThemeCatalog
 import com.example.data.KovaThemeSpec
 import com.example.data.ThemeType
@@ -464,15 +465,15 @@ private fun ThemeStudioCard(
                         color = palette.inkSecondary,
                     )
 
-                    // Icon pack row (4 mini dock icons) + divider + Aa Typography sample
+                    // Icon pack row (mini dock icons) + divider + Aa Typography sample
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(6.dp),
                     ) {
-                        for (slot in 0..3) {
+                        for (slotType in DockSlotType.entries) {
                             KovaPackDockIcon(
-                                slot = slot,
+                                slot = slotType.index,
                                 style = spec.iconPack,
                                 palette = cardPalette,
                                 containerSize = 30.dp,

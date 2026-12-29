@@ -54,7 +54,6 @@ class KovaSleepWakeTest {
                         wakeCalls++
                         sleeping = false
                     },
-                    onEnableHardwareLock = {},
                     onSwipeDownAnywhere = {},
                     onSwipeDownTopRight = {},
                     onSwipeUpDock = {},
@@ -116,7 +115,6 @@ class KovaSleepWakeTest {
                     onAddWidgetToContainer = {},
                     onDoubleTapEmpty = { sleeping = true },
                     onWakeFromSleep = { sleeping = false },
-                    onEnableHardwareLock = {},
                     onSwipeDownAnywhere = {},
                     onSwipeDownTopRight = {},
                     onSwipeUpDock = {},

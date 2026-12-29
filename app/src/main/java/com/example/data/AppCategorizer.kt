@@ -90,7 +90,6 @@ data class DockItem(
         val defaults: List<DockItem> = listOf(
             builtIn(DockSlotType.PHONE),
             builtIn(DockSlotType.MESSAGES),
-            builtIn(DockSlotType.NOTES),
             builtIn(DockSlotType.CAMERA),
         )
     }

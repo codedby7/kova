@@ -167,22 +167,11 @@ class KovaPreferencesRepository(private val context: Context) {
     suspend fun exportEncryptedBackup(password: String): String =
         withContext(Dispatchers.Default) {
             ensureMigrated()
-            val notes = KovaDatabase.getInstance(context).noteDao().getAllOnce()
             val payload = JSONObject()
             payload.put("format", "kova-backup-payload")
             payload.put("version", 1)
             payload.put("exportedAt", System.currentTimeMillis())
             payload.put("settings", JSONObject(store.exportSettingsPayload()))
-            val notesArr = JSONArray()
-            notes.forEach { note ->
-                val item = JSONObject()
-                item.put("id", note.id)
-                item.put("text", note.text)
-                item.put("isDone", note.isDone)
-                item.put("createdAt", note.createdAt)
-                notesArr.put(item)
-            }
-            payload.put("notes", notesArr)
             BackupCrypto.encrypt(payload.toString().toByteArray(Charsets.UTF_8), password)
         }
 
@@ -192,24 +181,9 @@ class KovaPreferencesRepository(private val context: Context) {
             val payload = JSONObject(String(plain, Charsets.UTF_8))
             require(payload.optString("format") == "kova-backup-payload") { "Not a Kova backup payload" }
             val settingsJson = payload.getJSONObject("settings").toString()
-            val notesArr = payload.optJSONArray("notes") ?: JSONArray()
-            val notes = buildList {
-                for (i in 0 until notesArr.length()) {
-                    val item = notesArr.optJSONObject(i) ?: continue
-                    add(
-                        NoteEntity(
-                            id = item.optLong("id"),
-                            text = item.optString("text"),
-                            isDone = item.optBoolean("isDone"),
-                            createdAt = item.optLong("createdAt"),
-                        ),
-                    )
-                }
-            }
+            // Older backups may contain a "notes" array (Quick Notes was
+            // removed); it is intentionally ignored here.
             store.importSettingsPayload(settingsJson)
-            val dao = KovaDatabase.getInstance(context).noteDao()
-            dao.deleteAll()
-            notes.forEach { dao.insert(it) }
             true
         }
 

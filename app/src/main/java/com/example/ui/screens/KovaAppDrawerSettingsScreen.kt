@@ -174,13 +174,11 @@ fun KovaAppDrawerSettingsScreen(
 
     val phoneCd = stringResource(R.string.cd_dock_phone)
     val messagesCd = stringResource(R.string.cd_dock_messages)
-    val notesCd = stringResource(R.string.cd_dock_notes)
     val cameraCd = stringResource(R.string.cd_dock_camera)
 
     fun labelForDock(item: DockItem): String = when (item.builtInType) {
         DockSlotType.PHONE -> phoneCd
         DockSlotType.MESSAGES -> messagesCd
-        DockSlotType.NOTES -> notesCd
         DockSlotType.CAMERA -> cameraCd
         null -> appByPkg[item.packageName]?.label ?: item.packageName.orEmpty()
     }
@@ -1274,7 +1272,6 @@ private fun DockItemsChecklistSubPage(
     val builtInOptions = listOf(
         DockItem.builtIn(DockSlotType.PHONE) to stringResource(R.string.cd_dock_phone),
         DockItem.builtIn(DockSlotType.MESSAGES) to stringResource(R.string.cd_dock_messages),
-        DockItem.builtIn(DockSlotType.NOTES) to stringResource(R.string.cd_dock_notes),
         DockItem.builtIn(DockSlotType.CAMERA) to stringResource(R.string.cd_dock_camera),
     )
 

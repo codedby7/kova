@@ -19,15 +19,10 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.text.KeyboardActions
-import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.OpenInNew
-import androidx.compose.material.icons.outlined.CheckCircle
 import androidx.compose.material.icons.outlined.Close
-import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.outlined.Info
-import androidx.compose.material.icons.outlined.RadioButtonUnchecked
 import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -57,9 +52,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.input.ImeAction
-import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.unit.dp
 import com.example.ActiveSheet
 import com.example.R
@@ -67,12 +59,11 @@ import com.example.KovaHomeUiState
 import com.example.data.CityLocation
 import com.example.data.DockItem
 import com.example.data.InstalledApp
-import com.example.data.NoteItem
 import com.example.ui.components.KovaAppGlyph
 import com.example.ui.theme.KovaTokens
 
 /**
- * Lightweight utility pickers only (Notes, Focus Timer, Weather City, App Actions, Dock Slot).
+ * Lightweight utility pickers only (Focus Timer, Weather City, App Actions, Dock Slot).
  * Kova Settings and Theme Studio live as dedicated full-screen pages inside the app navigation stack.
  */
 @OptIn(ExperimentalMaterial3Api::class)
@@ -80,9 +71,6 @@ import com.example.ui.theme.KovaTokens
 fun KovaModalSheets(
     uiState: KovaHomeUiState,
     onDismiss: () -> Unit,
-    onAddNote: (String) -> Unit,
-    onToggleNote: (NoteItem) -> Unit,
-    onDeleteNote: (NoteItem) -> Unit,
     onStartFocus: (String, Int) -> Unit,
     onToggleFocusRunning: () -> Unit,
     onResetFocus: () -> Unit,
@@ -114,13 +102,6 @@ fun KovaModalSheets(
         },
     ) {
         when (uiState.activeSheet) {
-            ActiveSheet.NOTES -> NotesSheetContent(
-                notes = uiState.notes,
-                onAddNote = onAddNote,
-                onToggleNote = onToggleNote,
-                onDeleteNote = onDeleteNote,
-            )
-
             ActiveSheet.FOCUS -> FocusSheetContent(
                 uiState = uiState,
                 onStartFocus = { title, mins ->
@@ -161,136 +142,6 @@ fun KovaModalSheets(
             }
 
             ActiveSheet.NONE -> Unit
-        }
-    }
-}
-
-@Composable
-private fun NotesSheetContent(
-    notes: List<NoteItem>,
-    onAddNote: (String) -> Unit,
-    onToggleNote: (NoteItem) -> Unit,
-    onDeleteNote: (NoteItem) -> Unit,
-) {
-    val palette = KovaTokens.palette
-    var draft by remember { mutableStateOf("") }
-
-    Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .navigationBarsPadding()
-            .padding(horizontal = 24.dp)
-            .padding(bottom = 24.dp)
-            .testTag("notes_sheet"),
-    ) {
-        Text(
-            text = stringResource(R.string.notes_sheet_title),
-            style = MaterialTheme.typography.headlineSmall,
-            color = palette.ink,
-        )
-        Spacer(modifier = Modifier.height(14.dp))
-
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            modifier = Modifier.fillMaxWidth(),
-        ) {
-            OutlinedTextField(
-                value = draft,
-                onValueChange = { draft = it },
-                placeholder = { Text(stringResource(R.string.notes_input_placeholder)) },
-                singleLine = true,
-                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
-                keyboardActions = KeyboardActions(
-                    onDone = {
-                        if (draft.isNotBlank()) {
-                            onAddNote(draft)
-                            draft = ""
-                        }
-                    }
-                ),
-                colors = OutlinedTextFieldDefaults.colors(
-                    focusedBorderColor = palette.ink,
-                    unfocusedBorderColor = palette.hairline,
-                    cursorColor = palette.ink,
-                ),
-                shape = MaterialTheme.shapes.small,
-                modifier = Modifier
-                    .weight(1f)
-                    .testTag("notes_input_field"),
-            )
-            Button(
-                onClick = {
-                    if (draft.isNotBlank()) {
-                        onAddNote(draft)
-                        draft = ""
-                    }
-                },
-                colors = ButtonDefaults.buttonColors(
-                    containerColor = palette.ink,
-                    contentColor = palette.canvasHighlight,
-                ),
-                shape = MaterialTheme.shapes.small,
-                modifier = Modifier
-                    .height(52.dp)
-                    .testTag("notes_add_button"),
-            ) {
-                Text(stringResource(R.string.notes_add_action))
-            }
-        }
-
-        Spacer(modifier = Modifier.height(16.dp))
-
-        if (notes.isEmpty()) {
-            Text(
-                text = stringResource(R.string.notes_empty_message),
-                style = MaterialTheme.typography.bodyMedium,
-                color = palette.inkMuted,
-                modifier = Modifier.padding(vertical = 24.dp),
-            )
-        } else {
-            LazyColumn(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .heightIn(max = 360.dp),
-                verticalArrangement = Arrangement.spacedBy(2.dp),
-            ) {
-                items(notes, key = { it.id }) { note ->
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(MaterialTheme.shapes.small)
-                            .clickable { onToggleNote(note) }
-                            .padding(vertical = 6.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        IconButton(onClick = { onToggleNote(note) }) {
-                            Icon(
-                                imageVector = if (note.isDone) Icons.Outlined.CheckCircle else Icons.Outlined.RadioButtonUnchecked,
-                                contentDescription = null,
-                                tint = if (note.isDone) palette.inkMuted else palette.ink,
-                                modifier = Modifier.size(20.dp),
-                            )
-                        }
-                        Text(
-                            text = note.text,
-                            style = MaterialTheme.typography.bodyLarge.copy(
-                                textDecoration = if (note.isDone) TextDecoration.LineThrough else TextDecoration.None,
-                            ),
-                            color = if (note.isDone) palette.inkMuted else palette.ink,
-                            modifier = Modifier.weight(1f),
-                        )
-                        IconButton(onClick = { onDeleteNote(note) }) {
-                            Icon(
-                                imageVector = Icons.Outlined.DeleteOutline,
-                                contentDescription = stringResource(R.string.cd_delete_note),
-                                tint = palette.inkMuted,
-                                modifier = Modifier.size(19.dp),
-                            )
-                        }
-                    }
-                }
-            }
         }
     }
 }

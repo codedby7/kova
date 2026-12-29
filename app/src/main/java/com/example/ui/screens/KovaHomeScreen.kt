@@ -746,13 +746,11 @@ private fun KovaDock(
     val appByPkg = remember(installedApps) { installedApps.associateBy { it.packageName } }
     val phoneCd = stringResource(R.string.cd_dock_phone)
     val messagesCd = stringResource(R.string.cd_dock_messages)
-    val notesCd = stringResource(R.string.cd_dock_notes)
     val cameraCd = stringResource(R.string.cd_dock_camera)
 
     fun labelFor(item: DockItem): String = when (item.builtInType) {
         DockSlotType.PHONE -> phoneCd
         DockSlotType.MESSAGES -> messagesCd
-        DockSlotType.NOTES -> notesCd
         DockSlotType.CAMERA -> cameraCd
         null -> appByPkg[item.packageName]?.label ?: item.packageName.orEmpty()
     }

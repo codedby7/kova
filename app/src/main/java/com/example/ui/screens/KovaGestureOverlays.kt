@@ -23,7 +23,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.HourglassBottom
 import androidx.compose.material.icons.outlined.Lock
-import androidx.compose.material.icons.outlined.Notes
 import androidx.compose.material.icons.outlined.Timer
 import androidx.compose.material.icons.outlined.Visibility
 import androidx.compose.material3.Button
@@ -242,15 +241,12 @@ fun KovaSmartBriefingDialog(
     uiState: KovaHomeUiState,
     onOpenWellbeing: () -> Unit,
     onOpenFocus: () -> Unit,
-    onOpenNotes: () -> Unit,
     onDismiss: () -> Unit,
 ) {
     val palette = KovaTokens.palette
     val dateLabel = remember(uiState.nowMillis) {
         SimpleDateFormat("EEEE, d MMMM", Locale.getDefault()).format(Date(uiState.nowMillis))
     }
-    val openNotes = remember(uiState.notes) { uiState.notes.filterNot { it.isDone }.take(3) }
-
     Dialog(
         onDismissRequest = onDismiss,
         properties = DialogProperties(usePlatformDefaultWidth = false),
@@ -405,59 +401,6 @@ fun KovaSmartBriefingDialog(
                                     .height(4.dp)
                                     .clip(CircleShape),
                             )
-                        }
-                    }
-                }
-
-                // Quick Notes summary
-                Surface(
-                    shape = RoundedCornerShape(18.dp),
-                    color = palette.canvasHighlight,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .border(1.dp, palette.hairline.copy(alpha = 0.5f), RoundedCornerShape(18.dp))
-                        .clickable {
-                            onDismiss()
-                            onOpenNotes()
-                        },
-                ) {
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 16.dp, vertical = 14.dp),
-                        verticalArrangement = Arrangement.spacedBy(6.dp),
-                    ) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Icon(
-                                imageVector = Icons.Outlined.Notes,
-                                contentDescription = null,
-                                tint = palette.ink,
-                                modifier = Modifier.size(19.dp),
-                            )
-                            Spacer(modifier = Modifier.width(10.dp))
-                            Text(
-                                text = stringResource(R.string.briefing_notes),
-                                style = MaterialTheme.typography.labelMedium,
-                                color = palette.inkMuted,
-                            )
-                        }
-                        if (openNotes.isEmpty()) {
-                            Text(
-                                text = stringResource(R.string.briefing_notes_empty),
-                                style = MaterialTheme.typography.bodySmall,
-                                color = palette.inkMuted,
-                            )
-                        } else {
-                            openNotes.forEachIndexed { idx, note ->
-                                if (idx > 0) HorizontalDivider(color = palette.hairline.copy(alpha = 0.4f))
-                                Text(
-                                    text = note.text,
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    color = palette.ink,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                )
-                            }
                         }
                     }
                 }

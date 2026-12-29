@@ -99,7 +99,6 @@ object LauncherIntents {
                 addCategory(Intent.CATEGORY_APP_MESSAGING)
             }
             com.example.data.DockSlotType.CAMERA -> Intent(MediaStore.INTENT_ACTION_STILL_IMAGE_CAMERA)
-            com.example.data.DockSlotType.NOTES -> return null
         }
         return runCatching {
             intent.resolveActivity(context.packageManager)?.packageName

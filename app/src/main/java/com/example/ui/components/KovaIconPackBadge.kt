@@ -9,7 +9,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Call
 import androidx.compose.material.icons.rounded.ChatBubble
 import androidx.compose.material.icons.rounded.PhotoCamera
-import androidx.compose.material.icons.rounded.StickyNote2
 import androidx.compose.material3.Icon
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
@@ -60,7 +59,6 @@ fun KovaPackDockIcon(
                 val fallbackIcon = when (slotType) {
                     DockSlotType.PHONE -> Icons.Rounded.Call
                     DockSlotType.MESSAGES -> Icons.Rounded.ChatBubble
-                    DockSlotType.NOTES -> Icons.Rounded.StickyNote2
                     DockSlotType.CAMERA, null -> Icons.Rounded.PhotoCamera
                 }
                 Box(
@@ -275,7 +273,6 @@ private fun DockGlyphBySlot(
     when (slot) {
         0 -> KovaPhoneIcon(color = color, modifier = Modifier.size(iconSize), strokeDp = strokeDp)
         1 -> KovaMessagesIcon(color = color, modifier = Modifier.size(iconSize), strokeDp = strokeDp)
-        2 -> KovaNotesIcon(color = color, modifier = Modifier.size(iconSize), strokeDp = strokeDp)
         else -> KovaCameraIcon(color = color, modifier = Modifier.size(iconSize), strokeDp = strokeDp)
     }
 }

@@ -360,10 +360,6 @@ class MainActivity : ComponentActivity() {
                                 val launched = when (builtIn) {
                                     DockSlotType.PHONE -> LauncherIntents.launchDialer(context)
                                     DockSlotType.MESSAGES -> LauncherIntents.launchMessages(context)
-                                    DockSlotType.NOTES -> {
-                                        viewModel.openSheet(ActiveSheet.NOTES)
-                                        true
-                                    }
                                     DockSlotType.CAMERA -> LauncherIntents.launchCamera(context)
                                 }
                                 if (!launched) showNotFound()
@@ -562,13 +558,10 @@ class MainActivity : ComponentActivity() {
                     }
                 }
 
-                // Utility pickers only (Notes, Focus, Weather City, App Actions, Dock Slot)
+                // Utility pickers only (Focus, Weather City, App Actions, Dock Slot)
                 KovaModalSheets(
                     uiState = uiState,
                     onDismiss = { viewModel.closeSheet() },
-                    onAddNote = { viewModel.addNote(it) },
-                    onToggleNote = { viewModel.toggleNoteDone(it) },
-                    onDeleteNote = { viewModel.deleteNote(it) },
                     onStartFocus = { title, mins -> viewModel.startOrUpdateFocus(title, mins) },
                     onToggleFocusRunning = { viewModel.toggleFocusRunning() },
                     onResetFocus = { viewModel.resetFocus() },
@@ -617,7 +610,6 @@ class MainActivity : ComponentActivity() {
                         uiState = uiState,
                         onOpenWellbeing = { viewModel.openDigitalWellbeing(fromSystemNav = false) },
                         onOpenFocus = { viewModel.openSheet(ActiveSheet.FOCUS) },
-                        onOpenNotes = { viewModel.openSheet(ActiveSheet.NOTES) },
                         onDismiss = { showSmartBriefing = false },
                     )
                 }

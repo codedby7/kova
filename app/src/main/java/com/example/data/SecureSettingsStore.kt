@@ -1,7 +1,6 @@
 package com.example.data
 
 import android.content.Context
-import android.database.sqlite.SQLiteDatabase
 import android.util.Log
 import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.MutablePreferences
@@ -37,8 +36,9 @@ private val Context.legacySettingsDataStore: DataStore<Preferences> by preferenc
  * The whole preferences map is serialized (with per-value type tags) into a
  * single row, so existing repository code that works with
  * [Preferences] / [MutablePreferences] keeps compiling and behaving the
- * same. On first use, legacy plaintext DataStore + notes DB contents are
- * migrated into the encrypted store and the plaintext files are deleted.
+ * same. On first use, legacy plaintext DataStore contents are migrated
+ * into the encrypted store and the plaintext files are deleted. (The
+ * legacy notes DB is simply deleted: Quick Notes was removed.)
  */
 class SecureSettingsStore(context: Context) {
     private val appContext: Context = context.applicationContext
@@ -91,10 +91,9 @@ class SecureSettingsStore(context: Context) {
         val settingsOk = runCatching { migrateSettingsIfNeeded() }
             .onFailure { Log.w(TAG, "Legacy settings migration failed; will retry next launch", it) }
             .getOrDefault(false)
-        val notesOk = runCatching { migrateNotesIfNeeded() }
-            .onFailure { Log.w(TAG, "Legacy notes migration failed; will retry next launch", it) }
-            .getOrDefault(false)
-        if (settingsOk && notesOk) {
+        // Quick Notes was removed: discard any legacy plaintext notes DB.
+        deleteLegacyNotesDbFiles()
+        if (settingsOk) {
             migrated = true
         }
     }
@@ -117,33 +116,11 @@ class SecureSettingsStore(context: Context) {
         return true
     }
 
-    private suspend fun migrateNotesIfNeeded(): Boolean {
+    private fun deleteLegacyNotesDbFiles() {
         val legacyDb = appContext.getDatabasePath(LEGACY_NOTES_DB)
-        if (!legacyDb.isFile) return true
-        val notes = readLegacyNotes(legacyDb)
-        val dao = database().noteDao()
-        notes.forEach { dao.insert(it) }
         listOf("", "-wal", "-shm", "-journal").forEach { suffix ->
             File(legacyDb.path + suffix).delete()
         }
-        return true
-    }
-
-    private fun readLegacyNotes(dbFile: File): List<NoteEntity> {
-        val out = mutableListOf<NoteEntity>()
-        SQLiteDatabase.openDatabase(dbFile.path, null, SQLiteDatabase.OPEN_READONLY).use { db ->
-            db.rawQuery("SELECT id, text, isDone, createdAt FROM quick_notes", null).use { cursor ->
-                while (cursor.moveToNext()) {
-                    out += NoteEntity(
-                        id = cursor.getLong(0),
-                        text = cursor.getString(1).orEmpty(),
-                        isDone = cursor.getInt(2) != 0,
-                        createdAt = cursor.getLong(3),
-                    )
-                }
-            }
-        }
-        return out
     }
 
     private fun legacyDataStoreFile(): File =

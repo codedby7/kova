@@ -12,9 +12,6 @@ import com.example.data.HomeCanvasWidget
 import com.example.data.InstalledApp
 import com.example.data.LauncherSettings
 import com.example.data.MediaPlaybackState
-import com.example.data.NoteItem
-import com.example.data.NotesRepository
-import com.example.data.KovaDatabase
 import com.example.data.KovaGestureAction
 import com.example.data.KovaGestureSlot
 import com.example.data.KovaPreferencesRepository
@@ -55,7 +52,6 @@ enum class KovaAppRoute {
 
 enum class ActiveSheet {
     NONE,
-    NOTES,
     FOCUS,
     WEATHER,
     APP_ACTIONS,
@@ -63,7 +59,6 @@ enum class ActiveSheet {
 
 data class KovaHomeUiState(
     val settings: LauncherSettings = LauncherSettings(),
-    val notes: List<NoteItem> = emptyList(),
     val focus: FocusRoutine = FocusRoutine(),
     val weather: WeatherInfo = WeatherInfo(
         cityName = "Jaipur",
@@ -93,7 +88,6 @@ data class KovaHomeUiState(
 class KovaViewModel(application: Application) : AndroidViewModel(application) {
 
     private val prefsRepo = KovaPreferencesRepository(application)
-    private val notesRepo = NotesRepository(KovaDatabase.getInstance(application).noteDao())
     private val weatherRepo = WeatherRepository()
     val widgetHostManager = KovaWidgetHostManager(application)
 
@@ -137,12 +131,6 @@ class KovaViewModel(application: Application) : AndroidViewModel(application) {
         scope = viewModelScope,
         started = SharingStarted.Eagerly,
         initialValue = LauncherSettings(),
-    )
-
-    private val _notes = notesRepo.notes.stateIn(
-        scope = viewModelScope,
-        started = SharingStarted.Eagerly,
-        initialValue = emptyList(),
     )
 
     private var lastFetchedCityKey: String? = null
@@ -204,7 +192,6 @@ class KovaViewModel(application: Application) : AndroidViewModel(application) {
 
     private data class CoreState(
         val settings: LauncherSettings,
-        val notes: List<NoteItem>,
         val focus: FocusRoutine,
         val weather: WeatherInfo,
         val media: MediaPlaybackState,
@@ -212,12 +199,11 @@ class KovaViewModel(application: Application) : AndroidViewModel(application) {
 
     private val coreFlow = combine(
         _settings,
-        _notes,
         _focus,
         _weather,
         KovaMediaListenerService.mediaState,
-    ) { settings, notes, focus, weather, media ->
-        CoreState(settings, notes, focus, weather, media)
+    ) { settings, focus, weather, media ->
+        CoreState(settings, focus, weather, media)
     }
 
     val uiState: StateFlow<KovaHomeUiState> = combine(
@@ -228,7 +214,6 @@ class KovaViewModel(application: Application) : AndroidViewModel(application) {
     ) { core, apps, now, overlay ->
         KovaHomeUiState(
             settings = core.settings,
-            notes = core.notes,
             focus = core.focus,
             weather = core.weather,
             media = core.media,
@@ -258,7 +243,6 @@ class KovaViewModel(application: Application) : AndroidViewModel(application) {
         startClockTicker()
         viewModelScope.launch {
             prefsRepo.ensureMigrated()
-            notesRepo.seedIfEmpty()
         }
         viewModelScope.launch {
             val cache = prefsRepo.weatherCacheFlow.first() ?: return@launch
@@ -427,19 +411,6 @@ class KovaViewModel(application: Application) : AndroidViewModel(application) {
             refreshInstalledApps()
         }
         return restored
-    }
-
-    // Notes
-    fun addNote(text: String) {
-        viewModelScope.launch { notesRepo.addNote(text) }
-    }
-
-    fun toggleNoteDone(note: NoteItem) {
-        viewModelScope.launch { notesRepo.toggleDone(note) }
-    }
-
-    fun deleteNote(note: NoteItem) {
-        viewModelScope.launch { notesRepo.delete(note) }
     }
 
     // Focus Routine
