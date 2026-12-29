@@ -51,6 +51,7 @@ class KovaPreferencesRepository(private val context: Context) {
         val RECENT_PACKAGES = stringPreferencesKey("recent_packages")
         val LAUNCH_COUNTS = stringPreferencesKey("launch_counts")
         val ACTIVE_THEME_ID = stringPreferencesKey("active_theme_id")
+        val CUSTOM_WALLPAPER_PATH = stringPreferencesKey("custom_wallpaper_path")
         val MINDFUL_PAUSE_ENABLED = booleanPreferencesKey("mindful_pause_enabled")
         val MINDFUL_PAUSE_MESSAGE = stringPreferencesKey("mindful_pause_message")
         val PAUSED_CATEGORIES = stringSetPreferencesKey("paused_categories")
@@ -119,11 +120,13 @@ class KovaPreferencesRepository(private val context: Context) {
             recentPackages = recents,
             launchCounts = counts,
             activeThemeId = prefs[Keys.ACTIVE_THEME_ID] ?: KovaThemeCatalog.DEFAULT_THEME_ID,
+            customWallpaperPath = prefs[Keys.CUSTOM_WALLPAPER_PATH].orEmpty(),
             mindfulPauseEnabled = prefs[Keys.MINDFUL_PAUSE_ENABLED] ?: true,
             mindfulPauseMessage = prefs[Keys.MINDFUL_PAUSE_MESSAGE].orEmpty(),
-            pausedCategories = prefs[Keys.PAUSED_CATEGORIES] ?: setOf("communication"),
-            categoryLimitsMinutes = decodeIntMap(prefs[Keys.CATEGORY_LIMITS_JSON])
-                ?: LauncherSettings.defaultCategoryLimits,
+            pausedCategories = prefs[Keys.PAUSED_CATEGORIES].orEmpty(),
+            categoryLimitsMinutes = sanitizeCategoryLimits(
+                decodeIntMap(prefs[Keys.CATEGORY_LIMITS_JSON]).orEmpty()
+            ),
             appLimitsMinutes = decodeIntMap(prefs[Keys.APP_LIMITS_JSON]).orEmpty(),
             pausedApps = prefs[Keys.PAUSED_APPS].orEmpty(),
             gestureAssignments = decodeStringMap(prefs[Keys.GESTURE_ASSIGNMENTS_JSON])
@@ -172,6 +175,9 @@ class KovaPreferencesRepository(private val context: Context) {
             payload.put("version", 1)
             payload.put("exportedAt", System.currentTimeMillis())
             payload.put("settings", JSONObject(store.exportSettingsPayload()))
+            CustomWallpaperStore.encodeStoredAsBase64(context)?.let {
+                payload.put("customWallpaperJpegB64", it)
+            }
             BackupCrypto.encrypt(payload.toString().toByteArray(Charsets.UTF_8), password)
         }
 
@@ -184,11 +190,25 @@ class KovaPreferencesRepository(private val context: Context) {
             // Older backups may contain a "notes" array (Quick Notes was
             // removed); it is intentionally ignored here.
             store.importSettingsPayload(settingsJson)
+            val wallpaperB64 = payload.optString("customWallpaperJpegB64")
+            val restoredPath = if (wallpaperB64.isNotBlank()) {
+                CustomWallpaperStore.importFromBase64(context, wallpaperB64)
+            } else {
+                null
+            }
+            setCustomWallpaperPath(restoredPath.orEmpty())
             true
         }
 
     suspend fun setDarkTheme(enabled: Boolean) {
         store.edit { it[Keys.DARK_THEME] = enabled }
+    }
+
+    suspend fun setCustomWallpaperPath(path: String) {
+        store.edit { prefs ->
+            if (path.isBlank()) prefs.remove(Keys.CUSTOM_WALLPAPER_PATH)
+            else prefs[Keys.CUSTOM_WALLPAPER_PATH] = path
+        }
     }
 
     suspend fun setTheme(themeId: String, darkMode: Boolean) {
@@ -212,7 +232,7 @@ class KovaPreferencesRepository(private val context: Context) {
 
     suspend fun togglePausedCategory(categoryId: String) {
         store.edit { prefs ->
-            val current = (prefs[Keys.PAUSED_CATEGORIES] ?: setOf("communication")).toMutableSet()
+            val current = prefs[Keys.PAUSED_CATEGORIES].orEmpty().toMutableSet()
             if (categoryId in current) current.remove(categoryId) else current.add(categoryId)
             prefs[Keys.PAUSED_CATEGORIES] = current
         }
@@ -220,8 +240,9 @@ class KovaPreferencesRepository(private val context: Context) {
 
     suspend fun setCategoryLimitMinutes(categoryId: String, minutes: Int) {
         store.edit { prefs ->
-            val current = (decodeIntMap(prefs[Keys.CATEGORY_LIMITS_JSON])
-                ?: LauncherSettings.defaultCategoryLimits).toMutableMap()
+            val current = sanitizeCategoryLimits(
+                decodeIntMap(prefs[Keys.CATEGORY_LIMITS_JSON]).orEmpty()
+            ).toMutableMap()
             current[categoryId] = minutes.coerceAtLeast(0)
             prefs[Keys.CATEGORY_LIMITS_JSON] = encodeIntMap(current)
         }
@@ -552,6 +573,14 @@ class KovaPreferencesRepository(private val context: Context) {
             it[Keys.FOCUS_END_MS] = routine.endTimestampMs
         }
     }
+
+    /**
+     * Clears the old preset limits when a stored map still equals them
+     * exactly (installs that never customised them); any user-customised
+     * map is preserved untouched.
+     */
+    private fun sanitizeCategoryLimits(map: Map<String, Int>): Map<String, Int> =
+        if (map == LauncherSettings.legacyDefaultCategoryLimits) emptyMap() else map
 
     private fun encodeDockItems(items: List<DockItem>): String {
         val arr = JSONArray()

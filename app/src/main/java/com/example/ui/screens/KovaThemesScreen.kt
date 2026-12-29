@@ -1,6 +1,10 @@
 package com.example.ui.screens
 
+import android.net.Uri
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.spring
@@ -32,11 +36,13 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
+import androidx.compose.material.icons.outlined.Image
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.minimumInteractiveComponentSize
@@ -66,6 +72,7 @@ import com.example.R
 import com.example.data.DockSlotType
 import com.example.data.KovaThemeCatalog
 import com.example.data.KovaThemeSpec
+import com.example.data.SystemWallpaperTarget
 import com.example.data.ThemeType
 import com.example.ui.components.KovaPackDockIcon
 import com.example.ui.components.KovaThemeBackdrop
@@ -84,14 +91,24 @@ private enum class ThemeFilter {
 fun KovaThemesScreen(
     activeThemeId: String,
     activeDarkMode: Boolean,
+    customWallpaperPath: String,
     onBack: () -> Unit,
     onApplyTheme: (themeId: String, darkMode: Boolean) -> Unit,
+    onCustomWallpaperPicked: (Uri) -> Unit,
+    onClearCustomWallpaper: () -> Unit,
+    onApplySystemWallpaper: (SystemWallpaperTarget) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val palette = KovaTokens.palette
     val haptics = LocalHapticFeedback.current
 
     BackHandler { onBack() }
+
+    val photoPicker = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.PickVisualMedia(),
+    ) { uri: Uri? ->
+        if (uri != null) onCustomWallpaperPicked(uri)
+    }
 
     var selectedFilter by remember { mutableStateOf(ThemeFilter.ALL) }
     var stagedThemeId by remember(activeThemeId) { mutableStateOf(activeThemeId) }
@@ -228,6 +245,20 @@ fun KovaThemesScreen(
                 contentPadding = PaddingValues(start = 18.dp, end = 18.dp, top = 4.dp, bottom = 104.dp),
                 verticalArrangement = Arrangement.spacedBy(14.dp),
             ) {
+                item(key = "your_wallpaper") {
+                    CustomWallpaperCard(
+                        customWallpaperPath = customWallpaperPath,
+                        activeThemeId = activeThemeId,
+                        activeDarkMode = activeDarkMode,
+                        onChoose = {
+                            photoPicker.launch(
+                                PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+                            )
+                        },
+                        onRemove = onClearCustomWallpaper,
+                        onApplySystem = onApplySystemWallpaper,
+                    )
+                }
                 items(filteredThemes, key = { it.id }) { spec ->
                     val isSelected = spec.id == stagedThemeId
                     val isCardDark = cardDarkStates[spec.id] ?: false
@@ -289,6 +320,143 @@ fun KovaThemesScreen(
                             fontSize = 16.sp,
                         ),
                     )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun CustomWallpaperCard(
+    customWallpaperPath: String,
+    activeThemeId: String,
+    activeDarkMode: Boolean,
+    onChoose: () -> Unit,
+    onRemove: () -> Unit,
+    onApplySystem: (SystemWallpaperTarget) -> Unit,
+) {
+    val palette = KovaTokens.palette
+    val hasCustom = customWallpaperPath.isNotBlank()
+    val activeTheme = remember(activeThemeId) { KovaThemeCatalog.findById(activeThemeId) }
+
+    Surface(
+        shape = RoundedCornerShape(24.dp),
+        color = palette.canvasHighlight,
+        tonalElevation = 0.dp,
+        modifier = Modifier
+            .fillMaxWidth()
+            .border(1.dp, palette.hairline.copy(alpha = 0.65f), RoundedCornerShape(24.dp))
+            .padding(14.dp)
+            .testTag("custom_wallpaper_card"),
+    ) {
+        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Box(
+                    modifier = Modifier
+                        .width(96.dp)
+                        .height(128.dp)
+                        .clip(RoundedCornerShape(16.dp))
+                        .border(
+                            width = 1.dp,
+                            color = palette.hairline.copy(alpha = 0.55f),
+                            shape = RoundedCornerShape(16.dp),
+                        )
+                        .testTag("custom_wallpaper_preview"),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    if (hasCustom) {
+                        KovaThemeBackdrop(
+                            theme = activeTheme,
+                            darkMode = activeDarkMode,
+                            isThumbnail = true,
+                            customWallpaperPath = customWallpaperPath,
+                        )
+                    } else {
+                        Icon(
+                            imageVector = Icons.Outlined.Image,
+                            contentDescription = null,
+                            tint = palette.inkMuted,
+                            modifier = Modifier.size(28.dp),
+                        )
+                    }
+                }
+
+                Spacer(modifier = Modifier.width(14.dp))
+
+                Column(
+                    modifier = Modifier.weight(1f),
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    Text(
+                        text = stringResource(R.string.themes_wallpaper_yours_title),
+                        style = MaterialTheme.typography.titleMedium.copy(
+                            fontWeight = FontWeight.SemiBold,
+                            fontSize = 17.sp,
+                        ),
+                        color = palette.ink,
+                    )
+                    Text(
+                        text = stringResource(
+                            if (hasCustom) R.string.themes_wallpaper_yours_sub
+                            else R.string.themes_wallpaper_none_set
+                        ),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = palette.inkSecondary,
+                    )
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Button(
+                            onClick = onChoose,
+                            shape = CircleShape,
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = palette.ink,
+                                contentColor = palette.canvasHighlight,
+                            ),
+                            modifier = Modifier.testTag("custom_wallpaper_choose_button"),
+                        ) {
+                            Text(stringResource(R.string.themes_wallpaper_choose))
+                        }
+                        if (hasCustom) {
+                            OutlinedButton(
+                                onClick = onRemove,
+                                shape = CircleShape,
+                                modifier = Modifier.testTag("custom_wallpaper_remove_button"),
+                            ) {
+                                Text(
+                                    text = stringResource(R.string.themes_wallpaper_remove),
+                                    color = palette.ink,
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+
+            if (hasCustom) {
+                Text(
+                    text = stringResource(R.string.themes_wallpaper_system_label),
+                    style = MaterialTheme.typography.labelMedium,
+                    color = palette.inkSecondary,
+                )
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    listOf(
+                        SystemWallpaperTarget.HOME to stringResource(R.string.themes_wallpaper_home),
+                        SystemWallpaperTarget.LOCK to stringResource(R.string.themes_wallpaper_lock),
+                        SystemWallpaperTarget.BOTH to stringResource(R.string.themes_wallpaper_both),
+                    ).forEach { (target, label) ->
+                        OutlinedButton(
+                            onClick = { onApplySystem(target) },
+                            shape = CircleShape,
+                            modifier = Modifier.testTag("custom_wallpaper_system_${target.name.lowercase()}"),
+                        ) {
+                            Text(label, color = palette.ink)
+                        }
+                    }
                 }
             }
         }

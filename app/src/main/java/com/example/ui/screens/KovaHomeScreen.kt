@@ -197,6 +197,7 @@ fun KovaHomeScreen(
             theme = activeTheme,
             darkMode = uiState.settings.darkTheme,
             modifier = Modifier.fillMaxSize(),
+            customWallpaperPath = uiState.settings.customWallpaperPath,
         )
 
         // Subtle invisible-gesture pull indicators (only appear during drag)

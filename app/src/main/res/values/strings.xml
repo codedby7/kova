@@ -143,6 +143,19 @@
     <string name="themes_apply_button">Apply Theme</string>
     <string name="themes_badge_gif">GIF</string>
     <string name="themes_applied_toast">Applied %1$s</string>
+    <string name="themes_wallpaper_yours_title">Your wallpaper</string>
+    <string name="themes_wallpaper_yours_sub">Use your own photo on the home screen — with any theme.</string>
+    <string name="themes_wallpaper_none_set">No custom wallpaper yet. Themes use their built-in background.</string>
+    <string name="themes_wallpaper_choose">Choose from gallery</string>
+    <string name="themes_wallpaper_remove">Remove</string>
+    <string name="themes_wallpaper_system_label">Also set as system wallpaper</string>
+    <string name="themes_wallpaper_home">Home</string>
+    <string name="themes_wallpaper_lock">Lock</string>
+    <string name="themes_wallpaper_both">Both</string>
+    <string name="wallpaper_applied_toast">Wallpaper updated</string>
+    <string name="wallpaper_failed_toast">Could not use that image</string>
+    <string name="wallpaper_system_applied_toast">System wallpaper updated</string>
+    <string name="wallpaper_system_failed_toast">Could not set system wallpaper</string>
     <string name="cd_theme_mode_toggle">Toggle light or dark mode for %1$s</string>
 
     <!-- Direct system pages navigation -->

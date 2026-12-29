@@ -1,10 +1,13 @@
 package com.example
 
 import android.app.Application
+import android.net.Uri
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.data.CategoryNavStyle
 import com.example.data.CityLocation
+import com.example.data.CustomWallpaperStore
+import com.example.data.SystemWallpaperTarget
 import com.example.data.DockItem
 import com.example.data.DrawerViewMode
 import com.example.data.FocusRoutine
@@ -36,8 +39,10 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.util.Calendar
 
 enum class KovaAppRoute {
@@ -966,6 +971,37 @@ class KovaViewModel(application: Application) : AndroidViewModel(application) {
             _activeAppRoute.value = KovaAppRoute.SYSTEM_NAV
         } else {
             _activeAppRoute.value = null
+        }
+    }
+
+    fun setCustomWallpaper(uri: Uri, onResult: (Boolean) -> Unit) {
+        viewModelScope.launch {
+            val path = withContext(Dispatchers.IO) {
+                CustomWallpaperStore.importFromUri(getApplication(), uri)
+            }
+            if (path != null) {
+                prefsRepo.setCustomWallpaperPath(path)
+            }
+            onResult(path != null)
+        }
+    }
+
+    fun clearCustomWallpaper() {
+        viewModelScope.launch {
+            prefsRepo.setCustomWallpaperPath("")
+            withContext(Dispatchers.IO) {
+                CustomWallpaperStore.deleteStored(getApplication())
+            }
+        }
+    }
+
+    fun applySystemWallpaper(target: SystemWallpaperTarget, onResult: (Boolean) -> Unit) {
+        val path = _settings.value.customWallpaperPath
+        viewModelScope.launch {
+            val ok = withContext(Dispatchers.IO) {
+                CustomWallpaperStore.applyAsSystemWallpaper(getApplication(), path, target)
+            }
+            onResult(ok)
         }
     }
 

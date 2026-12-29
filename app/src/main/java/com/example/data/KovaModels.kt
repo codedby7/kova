@@ -154,10 +154,11 @@ data class LauncherSettings(
     val recentPackages: List<String> = emptyList(),
     val launchCounts: Map<String, Int> = emptyMap(),
     val activeThemeId: String = KovaThemeCatalog.DEFAULT_THEME_ID,
+    val customWallpaperPath: String = "",
     val mindfulPauseEnabled: Boolean = true,
     val mindfulPauseMessage: String = "",
-    val pausedCategories: Set<String> = setOf("communication"),
-    val categoryLimitsMinutes: Map<String, Int> = defaultCategoryLimits,
+    val pausedCategories: Set<String> = emptySet(),
+    val categoryLimitsMinutes: Map<String, Int> = emptyMap(),
     val appLimitsMinutes: Map<String, Int> = emptyMap(),
     val pausedApps: Set<String> = emptySet(),
     val gestureAssignments: Map<String, String> = KovaGestureCatalog.defaultAssignments,
@@ -169,7 +170,13 @@ data class LauncherSettings(
     val homeCanvasWidgets: List<HomeCanvasWidget> = emptyList(),
 ) {
     companion object {
-        val defaultCategoryLimits: Map<String, Int> = mapOf(
+        /**
+         * Preset limits shipped by older versions. Kept ONLY so installs
+         * that still store exactly these values (i.e. never customised
+         * them) can be migrated to "no limits"; never applied as a
+         * default for new installs.
+         */
+        val legacyDefaultCategoryLimits: Map<String, Int> = mapOf(
             "productivity" to 120,
             "communication" to 45,
             "media" to 60,

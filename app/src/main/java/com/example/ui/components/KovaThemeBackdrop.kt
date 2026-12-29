@@ -13,15 +13,21 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.produceState
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.painterResource
+import com.example.data.CustomWallpaperStore
 import com.example.data.KovaThemeSpec
 import com.example.data.ThemeType
+import com.example.ui.theme.KovaPalette
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import kotlin.math.PI
 import kotlin.math.cos
 import kotlin.math.sin
@@ -37,15 +43,37 @@ fun KovaThemeBackdrop(
     darkMode: Boolean,
     modifier: Modifier = Modifier,
     isThumbnail: Boolean = false,
+    customWallpaperPath: String = "",
 ) {
     val palette = theme.palette(darkMode)
+    val customBitmap by produceState<androidx.compose.ui.graphics.ImageBitmap?>(
+        initialValue = null,
+        key1 = customWallpaperPath,
+    ) {
+        value = if (customWallpaperPath.isBlank()) {
+            null
+        } else {
+            withContext(Dispatchers.IO) { CustomWallpaperStore.loadBitmap(customWallpaperPath) }
+                ?.asImageBitmap()
+        }
+    }
 
     Box(
         modifier = modifier
             .fillMaxSize()
             .background(palette.canvas),
     ) {
-        when (theme.type) {
+        val customImage = customBitmap
+        if (customImage != null) {
+            // User's own photo overrides every theme's built-in background.
+            Image(
+                bitmap = customImage,
+                contentDescription = null,
+                contentScale = ContentScale.Crop,
+                modifier = Modifier.fillMaxSize(),
+            )
+            WallpaperScrim(palette, darkMode, isThumbnail)
+        } else when (theme.type) {
             ThemeType.COLOR -> {
                 Canvas(modifier = Modifier.fillMaxSize()) {
                     // Calm radial highlight paper glow
@@ -86,27 +114,7 @@ fun KovaThemeBackdrop(
                         modifier = Modifier.fillMaxSize(),
                     )
                     // Calibrated light/dark scrim keeps clock & dock razor-sharp in both modes
-                    Box(
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .background(
-                                brush = Brush.verticalGradient(
-                                    colors = if (darkMode) {
-                                        listOf(
-                                            palette.canvas.copy(alpha = 0.76f),
-                                            palette.canvas.copy(alpha = 0.42f),
-                                            palette.canvas.copy(alpha = 0.65f),
-                                        )
-                                    } else {
-                                        listOf(
-                                            palette.canvasHighlight.copy(alpha = 0.26f),
-                                            Color.Transparent,
-                                            if (isThumbnail) Color.Transparent else palette.canvasHighlight.copy(alpha = 0.58f),
-                                        )
-                                    }
-                                )
-                            )
-                    )
+                    WallpaperScrim(palette, darkMode, isThumbnail)
                 }
             }
 
@@ -129,6 +137,31 @@ fun KovaThemeBackdrop(
             }
         }
     }
+}
+
+@Composable
+private fun WallpaperScrim(palette: KovaPalette, darkMode: Boolean, isThumbnail: Boolean) {
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(
+                brush = Brush.verticalGradient(
+                    colors = if (darkMode) {
+                        listOf(
+                            palette.canvas.copy(alpha = 0.76f),
+                            palette.canvas.copy(alpha = 0.42f),
+                            palette.canvas.copy(alpha = 0.65f),
+                        )
+                    } else {
+                        listOf(
+                            palette.canvasHighlight.copy(alpha = 0.26f),
+                            Color.Transparent,
+                            if (isThumbnail) Color.Transparent else palette.canvasHighlight.copy(alpha = 0.58f),
+                        )
+                    }
+                )
+            ),
+    )
 }
 
 @Composable

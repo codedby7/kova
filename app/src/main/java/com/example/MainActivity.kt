@@ -544,11 +544,36 @@ class MainActivity : ComponentActivity() {
                                 KovaAppRoute.THEME_STUDIO -> KovaThemesScreen(
                                     activeThemeId = uiState.settings.activeThemeId,
                                     activeDarkMode = uiState.settings.darkTheme,
+                                    customWallpaperPath = uiState.settings.customWallpaperPath,
                                     onBack = { viewModel.closeAppPage() },
                                     onApplyTheme = { themeId, darkMode ->
                                         viewModel.applyTheme(themeId, darkMode)
                                         val applied = KovaThemeCatalog.findById(themeId)
                                         showMessage(context.getString(R.string.themes_applied_toast, applied.name))
+                                    },
+                                    onCustomWallpaperPicked = { uri ->
+                                        viewModel.setCustomWallpaper(uri) { ok ->
+                                            showMessage(
+                                                context.getString(
+                                                    if (ok) R.string.wallpaper_applied_toast
+                                                    else R.string.wallpaper_failed_toast
+                                                )
+                                            )
+                                        }
+                                    },
+                                    onClearCustomWallpaper = {
+                                        viewModel.clearCustomWallpaper()
+                                        showMessage(context.getString(R.string.wallpaper_applied_toast))
+                                    },
+                                    onApplySystemWallpaper = { target ->
+                                        viewModel.applySystemWallpaper(target) { ok ->
+                                            showMessage(
+                                                context.getString(
+                                                    if (ok) R.string.wallpaper_system_applied_toast
+                                                    else R.string.wallpaper_system_failed_toast
+                                                )
+                                            )
+                                        }
                                     },
                                 )
 
