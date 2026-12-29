@@ -29,6 +29,7 @@ enum class AppCategory(val id: String, val displayName: String, val defaultIconK
     COMMUNICATION("communication", "Communication", "chat"),
     MEDIA("media", "Media & Audio", "music"),
     UTILITIES("utilities", "Utilities", "build"),
+    FINANCE("finance", "Finance & Payments", "finance"),
     GAMES("games", "Games", "games"),
     MORE("more", "More", "apps"),
 }
@@ -122,15 +123,55 @@ object AppCategorizer {
         AppCategory.COMMUNICATION.id,
         AppCategory.MEDIA.id,
         AppCategory.UTILITIES.id,
+        AppCategory.FINANCE.id,
         AppCategory.GAMES.id,
         AppCategory.MORE.id,
     )
 
     fun classify(app: InstalledApp): AppCategory {
-        val pkg = app.packageName.lowercase()
-        val label = app.label.lowercase()
-        val combined = "$pkg $label"
+        // Token-based matching (whole words, plus prefix match for longer
+        // words) instead of raw substrings: "phone" no longer matches
+        // inside "PhonePe", "pay" does not fire on "payday", etc.
+        val tokens = Regex("[a-z0-9]+").findAll((app.packageName + " " + app.label).lowercase())
+            .map { it.value }.toSet()
+        fun has(vararg words: String): Boolean = words.any { w ->
+            tokens.any { it == w || (w.length >= 5 && it.startsWith(w)) }
+        }
 
+        // 1. Strong specific signals FIRST. Many finance/calling apps
+        // declare CATEGORY_PRODUCTIVITY (Android has no finance category),
+        // which used to short-circuit them into Productivity.
+        if (has(
+                "pay", "paytm", "phonepe", "gpay", "wallet", "bank", "banking", "upi", "bhim",
+                "finance", "financial", "money", "cash", "loan", "loans", "lending", "venmo",
+                "paypal", "cashapp", "razorpay", "cred", "zerodha", "groww", "stocks", "trading",
+            )
+        ) return AppCategory.FINANCE
+
+        if (has(
+                "game", "games", "gaming", "chess", "sudoku", "puzzle", "puzzles", "clash",
+                "minecraft", "roblox", "candy", "pubg", "bgmi", "fortnite", "arcade", "solitaire",
+                "wordle", "duty", "genshin", "valorant",
+            )
+        ) return AppCategory.GAMES
+
+        if (has(
+                "whatsapp", "telegram", "signal", "discord", "messenger", "instagram", "facebook",
+                "twitter", "reddit", "threads", "snapchat", "tiktok", "linkedin", "zoom", "meet",
+                "duo", "wechat", "viber", "skype", "dialer", "truecaller", "phone", "call", "calls",
+                "calling", "message", "messages", "messaging", "sms", "mms", "contact", "contacts",
+                "chat", "social", "teams",
+            )
+        ) return AppCategory.COMMUNICATION
+
+        if (has(
+                "spotify", "youtube", "netflix", "twitch", "vlc", "podcast", "podcasts", "audible",
+                "soundcloud", "shazam", "radio", "gallery", "photo", "photos", "camera", "video",
+                "videos", "movie", "movies", "music", "hulu",
+            )
+        ) return AppCategory.MEDIA
+
+        // 2. OS-declared category as the generic fallback.
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             when (app.osCategory) {
                 ApplicationInfo.CATEGORY_GAME -> return AppCategory.GAMES
@@ -143,51 +184,29 @@ object AppCategorizer {
             }
         }
 
-        return when {
-            matchesAny(
-                combined,
-                "game", "play games", "chess", "sudoku", "puzzle", "clash", "minecraft", "roblox",
-                "candy", "pubg", "cod", "fortnite", "arcade", "solitaire", "wordle",
-            ) -> AppCategory.GAMES
+        // 3. Generic whole-word leftovers.
+        if (has(
+                "note", "notes", "keep", "calendar", "task", "tasks", "todo", "reminder",
+                "reminders", "doc", "docs", "sheet", "sheets", "slide", "slides", "drive",
+                "dropbox", "onedrive", "office", "word", "excel", "powerpoint", "notion",
+                "obsidian", "evernote", "trello", "asana", "linear", "slack", "file", "files",
+                "explorer", "pdf", "reader", "kindle", "scan", "scanner", "vault", "1password",
+                "password", "passwords", "bitwarden", "keepass", "authenticator", "clock",
+                "alarm", "timer", "calculator", "translate", "journal", "diary", "writer",
+                "focus", "pomodoro", "mail", "gmail", "outlook", "proton", "todoist", "ticktick",
+            )
+        ) return AppCategory.PRODUCTIVITY
 
-            matchesAny(
-                combined,
-                "note", "keep", "calendar", "task", "todo", "to-do", "tick", "reminder",
-                "doc", "sheet", "slide", "drive", "dropbox", "onedrive", "office", "word",
-                "excel", "powerpoint", "notion", "obsidian", "evernote", "trello", "asana",
-                "linear", "slack", "teams", "file", "explorer", "pdf", "reader", "kindle",
-                "scan", "vault", "1password", "bitwarden", "keepass", "authenticator",
-                "clock", "alarm", "timer", "calculator", "calc", "translate", "journal",
-                "diary", "writer", "focus", "pomodoro", "mail", "gmail", "outlook", "proton",
-            ) -> AppCategory.PRODUCTIVITY
-
-            matchesAny(
-                combined,
-                "message", "sms", "mms", "dialer", "phone", "call", "contact", "whatsapp",
-                "telegram", "signal", "discord", "messenger", "instagram", "facebook",
-                "twitter", "reddit", "threads", "snapchat", "tiktok", "linkedin", "zoom",
-                "meet", "duo", "wechat", "viber", "skype", "chat", "social",
-            ) -> AppCategory.COMMUNICATION
-
-            matchesAny(
-                combined,
-                "music", "spotify", "youtube", "yt music", "netflix", "prime video", "disney",
-                "hulu", "twitch", "vlc", "player", "podcast", "pocket cast", "audible",
-                "soundcloud", "apple music", "shazam", "radio", "gallery", "photo", "camera",
-                "snapseed", "lightroom", "editor", "video", "movie", "media", "audio", "recorder",
-            ) -> AppCategory.MEDIA
-
-            matchesAny(
-                combined,
+        if (has(
                 "settings", "chrome", "browser", "firefox", "brave", "opera", "edge", "search",
-                "google", "map", "waze", "uber", "lyft", "transit", "weather", "compass",
-                "store", "vending", "wallet", "pay", "bank", "finance", "health", "fit",
-                "download", "update", "backup", "vpn", "wifi", "bluetooth", "terminal", "adb",
-                "launcher", "tools", "utility", "utilities", "flashlight", "measure",
-            ) -> AppCategory.UTILITIES
+                "map", "maps", "waze", "uber", "lyft", "transit", "weather", "compass", "store",
+                "playstore", "vending", "health", "fitness", "fit", "download", "downloader",
+                "update", "backup", "vpn", "wifi", "bluetooth", "terminal", "adb", "launcher",
+                "tools", "tool", "utility", "utilities", "flashlight", "measure",
+            )
+        ) return AppCategory.UTILITIES
 
-            else -> AppCategory.MORE
-        }
+        return AppCategory.MORE
     }
 
     fun buildSearchTags(app: InstalledApp): String {
@@ -197,6 +216,7 @@ object AppCategorizer {
             AppCategory.COMMUNICATION -> "chat social messages call"
             AppCategory.MEDIA -> "music video audio photos camera"
             AppCategory.UTILITIES -> "tools browser maps settings"
+            AppCategory.FINANCE -> "money pay bank payments upi"
             AppCategory.GAMES -> "play fun entertainment"
             AppCategory.FREQUENT -> "top pinned recent"
             AppCategory.MORE -> "apps other"

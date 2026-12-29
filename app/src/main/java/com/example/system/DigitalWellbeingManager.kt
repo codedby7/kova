@@ -31,7 +31,7 @@ enum class WellbeingCategory(
             AppCategory.PRODUCTIVITY -> PRODUCTIVITY
             AppCategory.COMMUNICATION -> SOCIAL
             AppCategory.MEDIA, AppCategory.GAMES -> MEDIA
-            AppCategory.UTILITIES, AppCategory.MORE, AppCategory.FREQUENT -> UTILITIES
+            AppCategory.UTILITIES, AppCategory.FINANCE, AppCategory.MORE, AppCategory.FREQUENT -> UTILITIES
         }
 
         fun fromId(id: String): WellbeingCategory? = entries.firstOrNull { it.id == id }
