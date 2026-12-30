@@ -344,10 +344,10 @@
     <string name="gesture_action_quick_shortcut_pool">Circle / \'M\' Shortcut</string>
     <string name="gesture_action_hidden_vault">Hidden Vault</string>
     <string name="gesture_action_hidden_vault_pool">Hidden App Vault</string>
-    <string name="gesture_action_smart_briefing">Smart Briefing</string>
     <string name="gesture_action_launcher_settings">Launcher Settings</string>
     <string name="gesture_action_focus_mode">Focus Mode</string>
     <string name="gesture_action_none">None</string>
+    <string name="gesture_action_digital_wellbeing">Digital Wellbeing</string>
 
     <string name="gestures_haptics_title">Haptic Feedback on Gesture</string>
     <string name="gestures_haptics_sub">Subtle pulse when a gesture triggers</string>
@@ -368,6 +368,13 @@
     <string name="gestures_try_draw_hint">Draw ○ or M here</string>
     <string name="gestures_try_draw_circle">Recognized: Circle ○</string>
     <string name="gestures_try_draw_m">Recognized: Letter M</string>
+    <string name="gestures_try_draw_v">Recognized: Letter V</string>
+    <string name="gestures_draw_section">Draw to open an app</string>
+    <string name="gestures_draw_sub">Draw any shape or letter below, then choose which app it opens. On the home screen, draw the same shape to open that app.</string>
+    <string name="gestures_draw_hint">Draw a shape here</string>
+    <string name="gestures_draw_choose_app">Choose app for this drawing</string>
+    <string name="gestures_draw_empty">No draw shortcuts yet. The built-in Circle / M / V shortcut above still works.</string>
+    <string name="cd_delete_draw_shortcut">Delete draw shortcut</string>
     <string name="gestures_try_draw_retry">Try again — draw a clear ○ or M</string>
     <string name="gestures_shortcut_unset">Choose an app for the Circle / \'M\' gesture</string>
     <string name="gestures_done">Done</string>
@@ -378,14 +385,6 @@
     <string name="vault_unhide">Unhide</string>
     <string name="vault_manage">Manage</string>
     <string name="vault_unlock_prompt">Unlock Hidden App Vault</string>
-
-    <string name="briefing_title">Smart Briefing</string>
-    <string name="briefing_screen_time">Today\'s Screen Time</string>
-    <string name="briefing_screen_time_grant">Grant usage access</string>
-    <string name="briefing_focus">Focus Session</string>
-    <string name="briefing_focus_running">%1$s · running</string>
-    <string name="briefing_focus_ready">Ready · %1$dm</string>
-    <string name="briefing_open_wellbeing">Wellbeing</string>
 
     <!-- First-time Default Launcher Prompt -->
     <string name="default_launcher_prompt_title">Set Kova as Default?</string>

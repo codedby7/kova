@@ -40,6 +40,8 @@ import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material.icons.outlined.Check
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.DarkMode
+import androidx.compose.material.icons.outlined.DeleteOutline
+import androidx.compose.material.icons.outlined.HourglassBottom
 import androidx.compose.material.icons.outlined.Gesture
 import androidx.compose.material.icons.outlined.KeyboardArrowDown
 import androidx.compose.material.icons.outlined.Lock
@@ -92,6 +94,7 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import com.example.R
 import com.example.KovaHomeUiState
+import com.example.data.DrawTemplateMatcher
 import com.example.data.GestureStrokeRecognizer
 import com.example.data.InstalledApp
 import com.example.data.RecognizedDrawGesture
@@ -108,6 +111,8 @@ fun KovaGesturesScreen(
     onBack: () -> Unit,
     onAssignAction: (KovaGestureSlot, KovaGestureAction) -> Unit,
     onSelectDrawShortcutApp: (String) -> Unit,
+    onAddDrawShortcut: (String, List<Offset>) -> Unit,
+    onRemoveDrawShortcut: (String) -> Unit,
     onHapticsChange: (Boolean) -> Unit,
     onConflictDetectionChange: (Boolean) -> Unit,
     onOpenAccessibilitySettings: () -> Unit,
@@ -121,6 +126,8 @@ fun KovaGesturesScreen(
     var editingSlot by remember { mutableStateOf<KovaGestureSlot?>(null) }
     var showAppPicker by remember { mutableStateOf(false) }
     var showDrawPractice by remember { mutableStateOf(false) }
+    var showDrawAppPicker by remember { mutableStateOf(false) }
+    val recordedPoints = remember { mutableStateListOf<Offset>() }
 
     BackHandler { onBack() }
 
@@ -316,6 +323,145 @@ fun KovaGesturesScreen(
                     }
                 }
 
+                // Section: Draw a shape to open an app (custom templates)
+                item {
+                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        GestureSectionHeader(stringResource(R.string.gestures_draw_section))
+                        Surface(
+                            shape = RoundedCornerShape(22.dp),
+                            color = palette.canvasHighlight,
+                            tonalElevation = 0.dp,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .border(1.dp, palette.hairline.copy(alpha = 0.6f), RoundedCornerShape(22.dp)),
+                        ) {
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 16.dp, vertical = 14.dp),
+                                verticalArrangement = Arrangement.spacedBy(12.dp),
+                            ) {
+                                Text(
+                                    text = stringResource(R.string.gestures_draw_sub),
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = palette.inkSecondary,
+                                )
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .height(170.dp)
+                                        .clip(RoundedCornerShape(16.dp))
+                                        .background(palette.canvas)
+                                        .border(1.dp, palette.hairline.copy(alpha = 0.75f), RoundedCornerShape(16.dp))
+                                        .pointerInput(Unit) {
+                                            detectDragGestures(
+                                                onDragStart = { start ->
+                                                    recordedPoints.clear()
+                                                    recordedPoints.add(start)
+                                                },
+                                                onDrag = { change, _ ->
+                                                    change.consume()
+                                                    recordedPoints.add(change.position)
+                                                },
+                                                onDragCancel = { recordedPoints.clear() },
+                                            )
+                                        }
+                                        .testTag("draw_shortcut_pad"),
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    if (recordedPoints.isEmpty()) {
+                                        Text(
+                                            text = stringResource(R.string.gestures_draw_hint),
+                                            style = MaterialTheme.typography.bodyMedium,
+                                            color = palette.inkMuted.copy(alpha = 0.7f),
+                                        )
+                                    }
+                                    Canvas(modifier = Modifier.fillMaxSize()) {
+                                        if (recordedPoints.size > 1) {
+                                            val path = Path().apply {
+                                                moveTo(recordedPoints.first().x, recordedPoints.first().y)
+                                                for (i in 1 until recordedPoints.size) {
+                                                    lineTo(recordedPoints[i].x, recordedPoints[i].y)
+                                                }
+                                            }
+                                            drawPath(
+                                                path = path,
+                                                color = palette.ink,
+                                                style = Stroke(
+                                                    width = 6.dp.toPx(),
+                                                    cap = StrokeCap.Round,
+                                                    join = StrokeJoin.Round,
+                                                ),
+                                            )
+                                        }
+                                    }
+                                }
+                                val canSaveDrawing =
+                                    DrawTemplateMatcher.normalizeToTemplate(recordedPoints.toList()) != null
+                                Button(
+                                    onClick = { showDrawAppPicker = true },
+                                    enabled = canSaveDrawing,
+                                    shape = CircleShape,
+                                    colors = ButtonDefaults.buttonColors(
+                                        containerColor = palette.ink,
+                                        contentColor = palette.canvasHighlight,
+                                    ),
+                                    modifier = Modifier
+                                        .align(Alignment.CenterHorizontally)
+                                        .testTag("draw_shortcut_choose_app_button"),
+                                ) {
+                                    Text(stringResource(R.string.gestures_draw_choose_app))
+                                }
+                                if (settings.drawShortcuts.isEmpty()) {
+                                    Text(
+                                        text = stringResource(R.string.gestures_draw_empty),
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = palette.inkMuted,
+                                    )
+                                } else {
+                                    settings.drawShortcuts.forEach { shortcut ->
+                                        Row(
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .testTag("draw_shortcut_${shortcut.id}"),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                        ) {
+                                            DrawTemplatePreview(
+                                                template = shortcut.template,
+                                                color = palette.ink,
+                                                modifier = Modifier.size(36.dp),
+                                            )
+                                            Spacer(modifier = Modifier.width(12.dp))
+                                            Text(
+                                                text = appByPkg[shortcut.packageName]?.label
+                                                    ?: shortcut.packageName,
+                                                style = MaterialTheme.typography.bodyMedium.copy(
+                                                    fontWeight = FontWeight.Medium,
+                                                ),
+                                                color = palette.ink,
+                                                modifier = Modifier.weight(1f),
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis,
+                                            )
+                                            IconButton(
+                                                onClick = { onRemoveDrawShortcut(shortcut.id) },
+                                                modifier = Modifier.testTag("draw_shortcut_delete_${shortcut.id}"),
+                                            ) {
+                                                Icon(
+                                                    imageVector = Icons.Outlined.DeleteOutline,
+                                                    contentDescription = stringResource(R.string.cd_delete_draw_shortcut),
+                                                    tint = palette.inkMuted,
+                                                    modifier = Modifier.size(19.dp),
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+
                 // Section: Gesture Settings & Feedback
                 item {
                     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -447,6 +593,46 @@ fun KovaGesturesScreen(
         DrawGesturePracticeDialog(
             onDismiss = { showDrawPractice = false },
         )
+    }
+
+    if (showDrawAppPicker) {
+        GestureShortcutAppPickerDialog(
+            apps = uiState.installedApps,
+            selectedPackage = "",
+            onSelect = { pkg ->
+                onAddDrawShortcut(pkg, recordedPoints.toList())
+                recordedPoints.clear()
+                showDrawAppPicker = false
+            },
+            onDismiss = { showDrawAppPicker = false },
+        )
+    }
+}
+
+@Composable
+private fun DrawTemplatePreview(
+    template: String,
+    color: androidx.compose.ui.graphics.Color,
+    modifier: Modifier = Modifier,
+) {
+    val points = remember(template) { DrawTemplateMatcher.parse(template) }
+    Canvas(modifier = modifier) {
+        if (points.size > 1) {
+            val path = Path().apply {
+                moveTo(size.width * (0.1f + 0.8f * points.first().x), size.height * (0.1f + 0.8f * points.first().y))
+                for (i in 1 until points.size) {
+                    lineTo(
+                        size.width * (0.1f + 0.8f * points[i].x),
+                        size.height * (0.1f + 0.8f * points[i].y),
+                    )
+                }
+            }
+            drawPath(
+                path = path,
+                color = color,
+                style = Stroke(width = 2.5.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round),
+            )
+        }
     }
 }
 
@@ -907,6 +1093,7 @@ private fun DrawGesturePracticeDialog(
                     !attempted -> ""
                     lastResult == RecognizedDrawGesture.CIRCLE -> stringResource(R.string.gestures_try_draw_circle)
                     lastResult == RecognizedDrawGesture.LETTER_M -> stringResource(R.string.gestures_try_draw_m)
+                    lastResult == RecognizedDrawGesture.LETTER_V -> stringResource(R.string.gestures_try_draw_v)
                     else -> stringResource(R.string.gestures_try_draw_retry)
                 }
                 Text(
@@ -943,6 +1130,7 @@ private val ACTION_POOL_ORDER = listOf(
     KovaGestureAction.CONTROL_CENTER,
     KovaGestureAction.QUICK_SHORTCUT,
     KovaGestureAction.HIDDEN_VAULT,
+    KovaGestureAction.DIGITAL_WELLBEING,
     KovaGestureAction.LAUNCHER_SETTINGS,
     KovaGestureAction.FOCUS_MODE,
 )
@@ -997,7 +1185,7 @@ private fun actionIcon(action: KovaGestureAction): ImageVector = when (action) {
     KovaGestureAction.APP_DRAWER -> Icons.Outlined.Apps
     KovaGestureAction.QUICK_SHORTCUT -> Icons.Outlined.Gesture
     KovaGestureAction.HIDDEN_VAULT -> Icons.Outlined.Lock
-    KovaGestureAction.SMART_BRIEFING -> Icons.Outlined.AutoAwesome
+    KovaGestureAction.DIGITAL_WELLBEING -> Icons.Outlined.HourglassBottom
     KovaGestureAction.LAUNCHER_SETTINGS -> Icons.Outlined.Settings
     KovaGestureAction.FOCUS_MODE -> Icons.Outlined.Tune
     KovaGestureAction.NONE -> Icons.Outlined.Close
@@ -1013,7 +1201,7 @@ private fun actionShortLabel(action: KovaGestureAction): String = stringResource
         KovaGestureAction.APP_DRAWER -> R.string.gesture_action_app_drawer
         KovaGestureAction.QUICK_SHORTCUT -> R.string.gesture_action_quick_shortcut
         KovaGestureAction.HIDDEN_VAULT -> R.string.gesture_action_hidden_vault
-        KovaGestureAction.SMART_BRIEFING -> R.string.gesture_action_smart_briefing
+        KovaGestureAction.DIGITAL_WELLBEING -> R.string.gesture_action_digital_wellbeing
         KovaGestureAction.LAUNCHER_SETTINGS -> R.string.gesture_action_launcher_settings
         KovaGestureAction.FOCUS_MODE -> R.string.gesture_action_focus_mode
         KovaGestureAction.NONE -> R.string.gesture_action_none
@@ -1030,7 +1218,7 @@ private fun actionPoolLabel(action: KovaGestureAction): String = stringResource(
         KovaGestureAction.APP_DRAWER -> R.string.gesture_action_app_drawer
         KovaGestureAction.QUICK_SHORTCUT -> R.string.gesture_action_quick_shortcut_pool
         KovaGestureAction.HIDDEN_VAULT -> R.string.gesture_action_hidden_vault_pool
-        KovaGestureAction.SMART_BRIEFING -> R.string.gesture_action_smart_briefing
+        KovaGestureAction.DIGITAL_WELLBEING -> R.string.gesture_action_digital_wellbeing
         KovaGestureAction.LAUNCHER_SETTINGS -> R.string.gesture_action_launcher_settings
         KovaGestureAction.FOCUS_MODE -> R.string.gesture_action_focus_mode
         KovaGestureAction.NONE -> R.string.gesture_action_none

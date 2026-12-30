@@ -66,7 +66,6 @@ import com.example.ui.screens.KovaGesturesScreen
 import com.example.ui.screens.KovaHiddenVaultDialog
 import com.example.ui.screens.KovaHomeScreen
 import com.example.ui.screens.KovaModalSheets
-import com.example.ui.screens.KovaSmartBriefingDialog
 import com.example.ui.screens.KovaSystemNavScreen
 import com.example.ui.screens.KovaThemesScreen
 import com.example.ui.screens.KovaWidgetsScreen
@@ -208,13 +207,11 @@ class MainActivity : ComponentActivity() {
             }
 
             var showHiddenVault by remember { mutableStateOf(false) }
-            var showSmartBriefing by remember { mutableStateOf(false) }
             val homePressCount by homePressSignal
 
             LaunchedEffect(homePressCount) {
                 if (homePressCount > 0) {
                     showHiddenVault = false
-                    showSmartBriefing = false
                 }
             }
 
@@ -298,9 +295,9 @@ class MainActivity : ComponentActivity() {
                         }
                     }
                     KovaGestureAction.HIDDEN_VAULT -> openHiddenVaultProtected()
-                    KovaGestureAction.SMART_BRIEFING -> {
+                    KovaGestureAction.DIGITAL_WELLBEING -> {
                         viewModel.refreshWellbeing()
-                        showSmartBriefing = true
+                        viewModel.openDigitalWellbeing(fromSystemNav = false)
                     }
                     KovaGestureAction.LAUNCHER_SETTINGS -> viewModel.openSystemNav(fromDrawer = false)
                     KovaGestureAction.FOCUS_MODE -> viewModel.openSheet(ActiveSheet.FOCUS)
@@ -350,6 +347,16 @@ class MainActivity : ComponentActivity() {
                         onSwipeDownTopRight = { dispatchSlot(KovaGestureSlot.SWIPE_DOWN_TOP_RIGHT) },
                         onSwipeUpDock = { dispatchSlot(KovaGestureSlot.SWIPE_UP_DOCK) },
                         onDrawCircleOrM = { dispatchSlot(KovaGestureSlot.DRAW_CIRCLE_M) },
+                        onLaunchDrawShortcutApp = { pkg ->
+                            val target = uiState.installedApps.firstOrNull { it.packageName == pkg }
+                            if (target != null) {
+                                launchInstalledApp(target)
+                            } else if (pkg.isNotBlank() && LauncherIntents.launchApp(context, pkg)) {
+                                viewModel.recordAppLaunch(pkg)
+                            } else {
+                                showNotFound()
+                            }
+                        },
                         onTwoFingerSwipeUp = { dispatchSlot(KovaGestureSlot.TWO_FINGER_SWIPE_UP) },
                         onSwipeLeftHome = { dispatchSlot(KovaGestureSlot.SWIPE_LEFT_HOME) },
                         onSwipeRightHome = { dispatchSlot(KovaGestureSlot.SWIPE_RIGHT_HOME) },
@@ -520,6 +527,8 @@ class MainActivity : ComponentActivity() {
                                     onBack = { viewModel.closeAppPage() },
                                     onAssignAction = { slot, action -> viewModel.setGestureAssignment(slot, action) },
                                     onSelectDrawShortcutApp = { pkg -> viewModel.setDrawGestureAppPackage(pkg) },
+                                    onAddDrawShortcut = { pkg, pts -> viewModel.addDrawShortcut(pkg, pts) },
+                                    onRemoveDrawShortcut = { id -> viewModel.removeDrawShortcut(id) },
                                     onHapticsChange = { viewModel.setHapticFeedbackOnGesture(it) },
                                     onConflictDetectionChange = { viewModel.setGestureConflictDetection(it) },
                                     onOpenAccessibilitySettings = { LauncherIntents.openAccessibilitySettings(context) },
@@ -627,15 +636,6 @@ class MainActivity : ComponentActivity() {
                         onUnhideApp = { pkg -> viewModel.toggleHiddenApp(pkg) },
                         onManageHidden = { viewModel.openDrawerSettings(fromSystemNav = false) },
                         onDismiss = { showHiddenVault = false },
-                    )
-                }
-
-                if (showSmartBriefing) {
-                    KovaSmartBriefingDialog(
-                        uiState = uiState,
-                        onOpenWellbeing = { viewModel.openDigitalWellbeing(fromSystemNav = false) },
-                        onOpenFocus = { viewModel.openSheet(ActiveSheet.FOCUS) },
-                        onDismiss = { showSmartBriefing = false },
                     )
                 }
 

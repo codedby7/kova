@@ -90,6 +90,7 @@ import com.example.R
 import com.example.KovaHomeUiState
 import com.example.data.DockItem
 import com.example.data.DockSlotType
+import com.example.data.DrawTemplateMatcher
 import com.example.data.GestureStrokeRecognizer
 import com.example.data.IconPackStyle
 import com.example.data.InstalledApp
@@ -134,6 +135,7 @@ fun KovaHomeScreen(
     onSwipeDownTopRight: () -> Unit,
     onSwipeUpDock: () -> Unit,
     onDrawCircleOrM: () -> Unit,
+    onLaunchDrawShortcutApp: (String) -> Unit = {},
     onTwoFingerSwipeUp: () -> Unit,
     onSwipeLeftHome: () -> Unit,
     onSwipeRightHome: () -> Unit,
@@ -170,6 +172,8 @@ fun KovaHomeScreen(
     val latestSwipeDownCorner by rememberUpdatedState(onSwipeDownTopRight)
     val latestSwipeUpDock by rememberUpdatedState(onSwipeUpDock)
     val latestDrawShape by rememberUpdatedState(onDrawCircleOrM)
+    val latestLaunchDrawShortcut by rememberUpdatedState(onLaunchDrawShortcutApp)
+    val latestDrawShortcuts by rememberUpdatedState(uiState.settings.drawShortcuts)
     val latestTwoFingerUp by rememberUpdatedState(onTwoFingerSwipeUp)
     val latestSwipeLeft by rememberUpdatedState(onSwipeLeftHome)
     val latestSwipeRight by rememberUpdatedState(onSwipeRightHome)
@@ -492,6 +496,19 @@ fun KovaHomeScreen(
                                     lastTapUpTimeMs = System.currentTimeMillis()
                                     lastTapUpPos = startPos
                                 }
+                                return@awaitEachGesture
+                            }
+
+                            // 0. User-recorded draw shortcuts win over built-ins.
+                            val customMatch = DrawTemplateMatcher.match(strokePoints, latestDrawShortcuts)
+                            if (customMatch != null) {
+                                pulse()
+                                trailFadeJob = scope.launch {
+                                    delay(140L)
+                                    drawTrailAlpha.animateTo(0f, tween(220))
+                                    drawTrailPoints.clear()
+                                }
+                                latestLaunchDrawShortcut(customMatch.packageName)
                                 return@awaitEachGesture
                             }
 

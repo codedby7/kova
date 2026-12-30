@@ -406,10 +406,7 @@ private fun CustomWallpaperCard(
                         style = MaterialTheme.typography.bodySmall,
                         color = palette.inkSecondary,
                     )
-                    Row(
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
+                    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                         Button(
                             onClick = onChoose,
                             shape = CircleShape,
@@ -417,19 +414,26 @@ private fun CustomWallpaperCard(
                                 containerColor = palette.ink,
                                 contentColor = palette.canvasHighlight,
                             ),
+                            contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp),
                             modifier = Modifier.testTag("custom_wallpaper_choose_button"),
                         ) {
-                            Text(stringResource(R.string.themes_wallpaper_choose))
+                            Text(
+                                text = stringResource(R.string.themes_wallpaper_choose),
+                                maxLines = 1,
+                                softWrap = false,
+                            )
                         }
                         if (hasCustom) {
-                            OutlinedButton(
+                            androidx.compose.material3.TextButton(
                                 onClick = onRemove,
-                                shape = CircleShape,
+                                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
                                 modifier = Modifier.testTag("custom_wallpaper_remove_button"),
                             ) {
                                 Text(
                                     text = stringResource(R.string.themes_wallpaper_remove),
                                     color = palette.ink,
+                                    maxLines = 1,
+                                    softWrap = false,
                                 )
                             }
                         }

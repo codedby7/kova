@@ -9,6 +9,9 @@ import com.example.data.CityLocation
 import com.example.data.CustomWallpaperStore
 import com.example.data.SystemWallpaperTarget
 import com.example.data.DockItem
+import androidx.compose.ui.geometry.Offset
+import com.example.data.DrawShortcut
+import com.example.data.DrawTemplateMatcher
 import com.example.data.DrawerViewMode
 import com.example.data.FocusRoutine
 import com.example.data.HomeCanvasWidget
@@ -44,6 +47,8 @@ import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.util.Calendar
+
+private const val MAX_DRAW_SHORTCUTS = 12
 
 enum class KovaAppRoute {
     SYSTEM_NAV,
@@ -940,6 +945,25 @@ class KovaViewModel(application: Application) : AndroidViewModel(application) {
 
     fun setDrawGestureAppPackage(packageName: String) {
         viewModelScope.launch { prefsRepo.setDrawGestureAppPackage(packageName) }
+    }
+
+    fun addDrawShortcut(packageName: String, rawPoints: List<Offset>) {
+        val template = DrawTemplateMatcher.normalizeToTemplate(rawPoints) ?: return
+        if (packageName.isBlank()) return
+        viewModelScope.launch {
+            val next = (_settings.value.drawShortcuts + DrawShortcut(
+                id = "draw_${System.currentTimeMillis()}",
+                packageName = packageName,
+                template = template,
+            )).takeLast(MAX_DRAW_SHORTCUTS)
+            prefsRepo.setDrawShortcuts(next)
+        }
+    }
+
+    fun removeDrawShortcut(id: String) {
+        viewModelScope.launch {
+            prefsRepo.setDrawShortcuts(_settings.value.drawShortcuts.filterNot { it.id == id })
+        }
     }
 
     fun setHapticFeedbackOnGesture(enabled: Boolean) {

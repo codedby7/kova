@@ -35,6 +35,17 @@ class GestureStrokeRecognizerTest {
     }
 
     @Test
+    fun recognizesLetterV() {
+        val waypoints = listOf(
+            Offset(200f, 340f),
+            Offset(370f, 630f),
+            Offset(540f, 340f),
+        )
+        val pts = interpolate(waypoints, stepsPerSegment = 10)
+        assertEquals(RecognizedDrawGesture.LETTER_V, GestureStrokeRecognizer.classify(pts, density = 2.75f))
+    }
+
+    @Test
     fun rejectsStraightVerticalSwipe() {
         val pts = (0..20).map { i -> Offset(300f, 200f + i * 25f) }
         assertNull(GestureStrokeRecognizer.classify(pts, density = 2.75f))

@@ -60,6 +60,7 @@ class KovaPreferencesRepository(private val context: Context) {
         val PAUSED_APPS = stringSetPreferencesKey("paused_apps")
         val GESTURE_ASSIGNMENTS_JSON = stringPreferencesKey("gesture_assignments_json")
         val DRAW_GESTURE_APP_PKG = stringPreferencesKey("draw_gesture_app_pkg")
+        val DRAW_SHORTCUTS_JSON = stringPreferencesKey("draw_shortcuts_json")
         val HAPTIC_ON_GESTURE = booleanPreferencesKey("haptic_on_gesture")
         val GESTURE_CONFLICT_DETECTION = booleanPreferencesKey("gesture_conflict_detection")
         val HAS_SEEN_DEFAULT_LAUNCHER_PROMPT = booleanPreferencesKey("has_seen_default_launcher_prompt")
@@ -132,6 +133,7 @@ class KovaPreferencesRepository(private val context: Context) {
             gestureAssignments = decodeStringMap(prefs[Keys.GESTURE_ASSIGNMENTS_JSON])
                 .ifEmpty { KovaGestureCatalog.defaultAssignments },
             drawGestureAppPackage = prefs[Keys.DRAW_GESTURE_APP_PKG].orEmpty(),
+            drawShortcuts = decodeDrawShortcuts(prefs[Keys.DRAW_SHORTCUTS_JSON]),
             hapticFeedbackOnGesture = prefs[Keys.HAPTIC_ON_GESTURE] ?: true,
             gestureConflictDetection = prefs[Keys.GESTURE_CONFLICT_DETECTION] ?: true,
             hasSeenDefaultLauncherPrompt = prefs[Keys.HAS_SEEN_DEFAULT_LAUNCHER_PROMPT] ?: false,
@@ -285,6 +287,13 @@ class KovaPreferencesRepository(private val context: Context) {
             val cleaned = packageName.trim()
             if (cleaned.isEmpty()) prefs.remove(Keys.DRAW_GESTURE_APP_PKG)
             else prefs[Keys.DRAW_GESTURE_APP_PKG] = cleaned
+        }
+    }
+
+    suspend fun setDrawShortcuts(shortcuts: List<DrawShortcut>) {
+        store.edit { prefs ->
+            if (shortcuts.isEmpty()) prefs.remove(Keys.DRAW_SHORTCUTS_JSON)
+            else prefs[Keys.DRAW_SHORTCUTS_JSON] = encodeDrawShortcuts(shortcuts)
         }
     }
 
@@ -581,6 +590,35 @@ class KovaPreferencesRepository(private val context: Context) {
      */
     private fun sanitizeCategoryLimits(map: Map<String, Int>): Map<String, Int> =
         if (map == LauncherSettings.legacyDefaultCategoryLimits) emptyMap() else map
+
+    private fun encodeDrawShortcuts(items: List<DrawShortcut>): String {
+        val arr = JSONArray()
+        items.forEach { item ->
+            val obj = JSONObject()
+            obj.put("id", item.id)
+            obj.put("pkg", item.packageName)
+            obj.put("tpl", item.template)
+            arr.put(obj)
+        }
+        return arr.toString()
+    }
+
+    private fun decodeDrawShortcuts(raw: String?): List<DrawShortcut> {
+        if (raw.isNullOrBlank()) return emptyList()
+        return runCatching {
+            val arr = JSONArray(raw)
+            buildList {
+                for (i in 0 until arr.length()) {
+                    val obj = arr.optJSONObject(i) ?: continue
+                    val id = obj.optString("id")
+                    val pkg = obj.optString("pkg")
+                    val tpl = obj.optString("tpl")
+                    if (id.isBlank() || pkg.isBlank() || tpl.isBlank()) continue
+                    add(DrawShortcut(id = id, packageName = pkg, template = tpl))
+                }
+            }
+        }.getOrDefault(emptyList())
+    }
 
     private fun encodeDockItems(items: List<DockItem>): String {
         val arr = JSONArray()

@@ -22,7 +22,7 @@ enum class KovaGestureSlot(
     SWIPE_UP_DOCK("swipe_up_dock", KovaGestureAction.APP_DRAWER),
     DRAW_CIRCLE_M("draw_circle_m", KovaGestureAction.QUICK_SHORTCUT),
     TWO_FINGER_SWIPE_UP("two_finger_swipe_up", KovaGestureAction.HIDDEN_VAULT),
-    SWIPE_LEFT_HOME("swipe_left_home", KovaGestureAction.SMART_BRIEFING),
+    SWIPE_LEFT_HOME("swipe_left_home", KovaGestureAction.DIGITAL_WELLBEING),
     SWIPE_RIGHT_HOME("swipe_right_home", KovaGestureAction.GOOGLE_SEARCH),
     LONG_PRESS_EMPTY("long_press_empty", KovaGestureAction.LAUNCHER_SETTINGS);
 
@@ -44,7 +44,7 @@ enum class KovaGestureAction(
     APP_DRAWER("app_drawer"),
     QUICK_SHORTCUT("quick_shortcut"),
     HIDDEN_VAULT("hidden_vault"),
-    SMART_BRIEFING("smart_briefing"),
+    DIGITAL_WELLBEING("digital_wellbeing"),
     LAUNCHER_SETTINGS("launcher_settings"),
     FOCUS_MODE("focus_mode"),
     NONE("none");
@@ -73,7 +73,20 @@ object KovaGestureCatalog {
 enum class RecognizedDrawGesture {
     CIRCLE,
     LETTER_M,
+    LETTER_V,
 }
+
+/**
+ * A user-recorded drawn shape (any letter/shape) bound to an app.
+ * [template] is the stroke normalised to a unit box, encoded as
+ * "x1,y1;x2,y2;..." with three decimals (see [DrawTemplateMatcher]).
+ */
+@Immutable
+data class DrawShortcut(
+    val id: String,
+    val packageName: String,
+    val template: String,
+)
 
 @Immutable
 data class GestureStrokeResult(
@@ -125,6 +138,9 @@ object GestureStrokeRecognizer {
         }
         if (isLetterM(points, minY, height, width, maxDim, safeDensity)) {
             return RecognizedDrawGesture.LETTER_M
+        }
+        if (isLetterV(points, minY, height, width, safeDensity)) {
+            return RecognizedDrawGesture.LETTER_V
         }
         return null
     }
@@ -269,6 +285,37 @@ object GestureStrokeRecognizer {
         return false
     }
 
+    private fun isLetterV(
+        points: List<Offset>,
+        minY: Float,
+        height: Float,
+        width: Float,
+        density: Float,
+    ): Boolean {
+        if (width < 28f * density || height < 24f * density) return false
+        val aspect = width / height.coerceAtLeast(1f)
+        if (aspect !in 0.35f..2.8f) return false
+
+        val forward = points.last().x - points.first().x
+        if (abs(forward) < width * 0.45f) return false
+        val ordered = if (forward >= 0f) points else points.reversed()
+
+        val ys = smooth(ordered.map { it.y })
+        // Valley = lowest point (largest screen Y), away from both ends.
+        var valleyIdx = 0
+        for (i in ys.indices) if (ys[i] > ys[valleyIdx]) valleyIdx = i
+        if (valleyIdx < (ys.size * 0.15f).toInt() || valleyIdx > (ys.size * 0.85f).toInt()) return false
+
+        val startY = ys.take(3).average().toFloat()
+        val endY = ys.takeLast(3).average().toFloat()
+        val valleyY = ys[valleyIdx]
+        val depth = height * 0.45f
+        return valleyY - startY >= depth &&
+            valleyY - endY >= depth &&
+            startY <= minY + height * 0.45f &&
+            endY <= minY + height * 0.45f
+    }
+
     private fun smooth(values: List<Float>): List<Float> {
         if (values.size < 3) return values
         return values.mapIndexed { idx, v ->
@@ -280,7 +327,7 @@ object GestureStrokeRecognizer {
         }
     }
 
-    private fun resample(points: List<Offset>, targetCount: Int): List<Offset> {
+    internal fun resample(points: List<Offset>, targetCount: Int): List<Offset> {
         if (points.size <= 2) return points
         var total = 0f
         for (i in 1 until points.size) {
@@ -311,5 +358,79 @@ object GestureStrokeRecognizer {
         }
         out.add(points.last())
         return out
+    }
+}
+
+/**
+ * Matches free-form drawn strokes against user-recorded [DrawShortcut]
+ * templates. Both sides are resampled to [POINT_COUNT] points and scaled
+ * into a unit box (aspect-independent), so size and drawing position do
+ * not matter; stroke direction does. The score is the mean point-to-point
+ * distance in unit-box space — same-shape redraws land well under
+ * [MATCH_THRESHOLD], different letters land far above it.
+ */
+object DrawTemplateMatcher {
+
+    const val POINT_COUNT = 24
+    const val MATCH_THRESHOLD = 0.14f
+
+    /** Normalises a raw stroke to an encoded template string, or null if unusable. */
+    fun normalizeToTemplate(points: List<Offset>): String? {
+        val normalized = normalize(points) ?: return null
+        return normalized.joinToString(";") { p ->
+            String.format(java.util.Locale.US, "%.3f,%.3f", p.x, p.y)
+        }
+    }
+
+    fun parse(template: String): List<Offset> = template.split(";").mapNotNull { part ->
+        val bits = part.split(",")
+        if (bits.size != 2) return@mapNotNull null
+        val x = bits[0].toFloatOrNull() ?: return@mapNotNull null
+        val y = bits[1].toFloatOrNull() ?: return@mapNotNull null
+        Offset(x, y)
+    }
+
+    fun normalize(points: List<Offset>): List<Offset>? {
+        if (points.size < 8) return null
+        var minX = Float.POSITIVE_INFINITY
+        var maxX = Float.NEGATIVE_INFINITY
+        var minY = Float.POSITIVE_INFINITY
+        var maxY = Float.NEGATIVE_INFINITY
+        for (p in points) {
+            if (p.x < minX) minX = p.x
+            if (p.x > maxX) maxX = p.x
+            if (p.y < minY) minY = p.y
+            if (p.y > maxY) maxY = p.y
+        }
+        val w = maxX - minX
+        val h = maxY - minY
+        if (w < 1f || h < 1f) return null
+        return GestureStrokeRecognizer.resample(points, POINT_COUNT).map { p ->
+            Offset((p.x - minX) / w, (p.y - minY) / h)
+        }
+    }
+
+    /** Best-matching shortcut for [points], or null when nothing is close enough. */
+    fun match(points: List<Offset>, shortcuts: List<DrawShortcut>): DrawShortcut? {
+        if (shortcuts.isEmpty()) return null
+        val candidate = normalize(points) ?: return null
+        var best: DrawShortcut? = null
+        var bestScore = MATCH_THRESHOLD
+        for (shortcut in shortcuts) {
+            val template = parse(shortcut.template)
+            if (template.isEmpty()) continue
+            val n = minOf(candidate.size, template.size)
+            if (n < POINT_COUNT / 2) continue
+            var sum = 0f
+            for (i in 0 until n) {
+                sum += hypot(candidate[i].x - template[i].x, candidate[i].y - template[i].y)
+            }
+            val score = sum / n
+            if (score < bestScore) {
+                bestScore = score
+                best = shortcut
+            }
+        }
+        return best
     }
 }

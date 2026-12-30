@@ -163,6 +163,7 @@ data class LauncherSettings(
     val pausedApps: Set<String> = emptySet(),
     val gestureAssignments: Map<String, String> = KovaGestureCatalog.defaultAssignments,
     val drawGestureAppPackage: String = "",
+    val drawShortcuts: List<DrawShortcut> = emptyList(),
     val hapticFeedbackOnGesture: Boolean = true,
     val gestureConflictDetection: Boolean = true,
     val hasSeenDefaultLauncherPrompt: Boolean = false,
