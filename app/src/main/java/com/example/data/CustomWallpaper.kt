@@ -8,6 +8,7 @@ import android.graphics.Matrix
 import android.media.ExifInterface
 import android.net.Uri
 import android.util.Base64
+import android.util.Log
 import java.io.File
 import kotlin.math.max
 
@@ -24,6 +25,7 @@ enum class SystemWallpaperTarget { HOME, LOCK, BOTH }
  */
 object CustomWallpaperStore {
 
+    private const val TAG = "CustomWallpaper"
     private const val MAX_DIMENSION = 1920
     private const val JPEG_QUALITY = 88
 
@@ -34,9 +36,18 @@ object CustomWallpaperStore {
     fun importFromUri(context: Context, uri: Uri): String? {
         val resolver = context.contentResolver
         val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-        resolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, bounds) }
-            ?: return null
-        if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null
+        // NOTE: with inJustDecodeBounds the decode returns null BY DESIGN;
+        // success is judged from bounds.outWidth/outHeight, not the result.
+        val boundsStream = resolver.openInputStream(uri)
+        if (boundsStream == null) {
+            Log.w(TAG, "importFromUri: cannot open stream for $uri")
+            return null
+        }
+        boundsStream.use { BitmapFactory.decodeStream(it, null, bounds) }
+        if (bounds.outWidth <= 0 || bounds.outHeight <= 0) {
+            Log.w(TAG, "importFromUri: undecodable image $uri (${bounds.outWidth}x${bounds.outHeight}, mime=${bounds.outMimeType})")
+            return null
+        }
 
         val rotation = resolver.openInputStream(uri)?.use { input ->
             runCatching {
@@ -54,7 +65,10 @@ object CustomWallpaperStore {
             inSampleSize = computeSampleSize(bounds.outWidth, bounds.outHeight, MAX_DIMENSION)
         }
         var bitmap = resolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, options) }
-            ?: return null
+        if (bitmap == null) {
+            Log.w(TAG, "importFromUri: bitmap decode failed for $uri")
+            return null
+        }
 
         if (rotation != 0f) {
             val rotated = Bitmap.createBitmap(
@@ -83,6 +97,7 @@ object CustomWallpaperStore {
         }.getOrDefault(false)
         bitmap.recycle()
         if (!ok) {
+            Log.w(TAG, "importFromUri: failed to write $file")
             file.delete()
             return null
         }

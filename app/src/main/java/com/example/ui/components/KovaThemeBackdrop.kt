@@ -46,9 +46,15 @@ fun KovaThemeBackdrop(
     customWallpaperPath: String = "",
 ) {
     val palette = theme.palette(darkMode)
+    // The stored file keeps the same path when the user picks a new image,
+    // so its modification time is part of the reload key.
+    val customModified = androidx.compose.runtime.remember(customWallpaperPath) {
+        runCatching { java.io.File(customWallpaperPath).lastModified() }.getOrDefault(0L)
+    }
     val customBitmap by produceState<androidx.compose.ui.graphics.ImageBitmap?>(
         initialValue = null,
         key1 = customWallpaperPath,
+        key2 = customModified,
     ) {
         value = if (customWallpaperPath.isBlank()) {
             null
