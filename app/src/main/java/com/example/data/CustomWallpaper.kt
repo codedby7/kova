@@ -125,7 +125,8 @@ object CustomWallpaperStore {
         return runCatching {
             manager.setBitmap(bitmap, null, true, flags)
             true
-        }.getOrDefault(false).also { bitmap.recycle() }
+        }.onFailure { Log.w(TAG, "applyAsSystemWallpaper($target) failed", it) }
+            .getOrDefault(false).also { bitmap.recycle() }
     }
 
     // -- Backup helpers: the (already downscaled) JPEG rides inside the

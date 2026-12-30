@@ -1005,6 +1005,15 @@ class KovaViewModel(application: Application) : AndroidViewModel(application) {
             }
             if (path != null) {
                 prefsRepo.setCustomWallpaperPath(path)
+                // Also update the real system wallpaper (home + lock), so
+                // surfaces outside Kova - notably Recents, which draws the
+                // system wallpaper behind app cards - follow the new image
+                // instead of showing whatever was set before Kova.
+                withContext(Dispatchers.IO) {
+                    CustomWallpaperStore.applyAsSystemWallpaper(
+                        getApplication(), path, SystemWallpaperTarget.BOTH,
+                    )
+                }
             }
             onResult(path != null)
         }
