@@ -611,9 +611,10 @@ class KovaPreferencesRepository(private val context: Context) {
                 for (i in 0 until arr.length()) {
                     val obj = arr.optJSONObject(i) ?: continue
                     val id = obj.optString("id")
+                    // Package may be blank: a gesture exists before its app is chosen.
                     val pkg = obj.optString("pkg")
                     val tpl = obj.optString("tpl")
-                    if (id.isBlank() || pkg.isBlank() || tpl.isBlank()) continue
+                    if (id.isBlank() || tpl.isBlank()) continue
                     add(DrawShortcut(id = id, packageName = pkg, template = tpl))
                 }
             }

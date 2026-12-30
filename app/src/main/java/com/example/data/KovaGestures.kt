@@ -410,22 +410,16 @@ object DrawTemplateMatcher {
         }
     }
 
-    /** Best-matching shortcut for [points], or null when nothing is close enough. */
+    /** Best-matching assigned shortcut for [points], or null when nothing is close enough. */
     fun match(points: List<Offset>, shortcuts: List<DrawShortcut>): DrawShortcut? {
         if (shortcuts.isEmpty()) return null
         val candidate = normalize(points) ?: return null
         var best: DrawShortcut? = null
         var bestScore = MATCH_THRESHOLD
         for (shortcut in shortcuts) {
-            val template = parse(shortcut.template)
-            if (template.isEmpty()) continue
-            val n = minOf(candidate.size, template.size)
-            if (n < POINT_COUNT / 2) continue
-            var sum = 0f
-            for (i in 0 until n) {
-                sum += hypot(candidate[i].x - template[i].x, candidate[i].y - template[i].y)
-            }
-            val score = sum / n
+            // Unassigned gestures (created but no app chosen yet) never fire.
+            if (shortcut.packageName.isBlank()) continue
+            val score = distance(candidate, parse(shortcut.template)) ?: continue
             if (score < bestScore) {
                 bestScore = score
                 best = shortcut
@@ -433,4 +427,37 @@ object DrawTemplateMatcher {
         }
         return best
     }
+
+    /**
+     * Creation-time guard: a new template that is very close to an existing
+     * one would be ambiguous at match time (same drawing, two apps), so it
+     * is rejected. Stricter than [MATCH_THRESHOLD] on purpose.
+     */
+    const val DUPLICATE_THRESHOLD = 0.09f
+
+    fun isTooSimilarToExisting(template: String, shortcuts: List<DrawShortcut>): Boolean {
+        val candidate = parse(template)
+        if (candidate.isEmpty()) return false
+        return shortcuts.any { existing ->
+            val score = distance(candidate, parse(existing.template))
+            score != null && score < DUPLICATE_THRESHOLD
+        }
+    }
+
+    private fun distance(a: List<Offset>, b: List<Offset>): Float? {
+        if (a.isEmpty() || b.isEmpty()) return null
+        val n = minOf(a.size, b.size)
+        if (n < POINT_COUNT / 2) return null
+        var sum = 0f
+        for (i in 0 until n) {
+            sum += hypot(a[i].x - b[i].x, a[i].y - b[i].y)
+        }
+        return sum / n
+    }
+}
+
+enum class DrawGestureCreateResult {
+    SAVED,
+    TOO_SIMILAR,
+    INVALID,
 }

@@ -10,6 +10,7 @@ import com.example.data.CustomWallpaperStore
 import com.example.data.SystemWallpaperTarget
 import com.example.data.DockItem
 import androidx.compose.ui.geometry.Offset
+import com.example.data.DrawGestureCreateResult
 import com.example.data.DrawShortcut
 import com.example.data.DrawTemplateMatcher
 import com.example.data.DrawerViewMode
@@ -947,16 +948,37 @@ class KovaViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch { prefsRepo.setDrawGestureAppPackage(packageName) }
     }
 
-    fun addDrawShortcut(packageName: String, rawPoints: List<Offset>) {
-        val template = DrawTemplateMatcher.normalizeToTemplate(rawPoints) ?: return
-        if (packageName.isBlank()) return
+    /**
+     * Creates an unassigned drawn gesture from a raw stroke. The app is
+     * chosen afterwards from the gestures list. Rejects strokes that are
+     * too similar to an existing gesture so two apps can never race on
+     * (nearly) the same drawing.
+     */
+    fun createDrawGesture(rawPoints: List<Offset>): DrawGestureCreateResult {
+        val template = DrawTemplateMatcher.normalizeToTemplate(rawPoints)
+            ?: return DrawGestureCreateResult.INVALID
+        val existing = _settings.value.drawShortcuts
+        if (DrawTemplateMatcher.isTooSimilarToExisting(template, existing)) {
+            return DrawGestureCreateResult.TOO_SIMILAR
+        }
+        val shortcut = DrawShortcut(
+            id = "draw_${System.currentTimeMillis()}",
+            packageName = "",
+            template = template,
+        )
         viewModelScope.launch {
-            val next = (_settings.value.drawShortcuts + DrawShortcut(
-                id = "draw_${System.currentTimeMillis()}",
-                packageName = packageName,
-                template = template,
-            )).takeLast(MAX_DRAW_SHORTCUTS)
-            prefsRepo.setDrawShortcuts(next)
+            prefsRepo.setDrawShortcuts((_settings.value.drawShortcuts + shortcut).takeLast(MAX_DRAW_SHORTCUTS))
+        }
+        return DrawGestureCreateResult.SAVED
+    }
+
+    fun setDrawShortcutApp(id: String, packageName: String) {
+        viewModelScope.launch {
+            prefsRepo.setDrawShortcuts(
+                _settings.value.drawShortcuts.map {
+                    if (it.id == id) it.copy(packageName = packageName) else it
+                }
+            )
         }
     }
 
