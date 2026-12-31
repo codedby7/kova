@@ -8,6 +8,7 @@ import kotlin.math.atan2
 import kotlin.math.hypot
 import kotlin.math.max
 import kotlin.math.min
+import kotlin.math.roundToInt
 
 /**
  * Configurable Home screen gesture slots matching Kova Minimal's Gesture & Shortcut Manager.
@@ -101,6 +102,27 @@ data class GestureStrokeResult(
  * or inside the Gestures & Shortcuts practice pad.
  */
 object GestureStrokeRecognizer {
+
+    /**
+     * True when the stroke travelled much farther than its start->end
+     * displacement (letters/shapes vs straight swipes). Used to stop the
+     * directional-swipe fallback from misfiring (e.g. a Z whose net
+     * movement is rightward opening Google Search) on unmatched shapes.
+     */
+    fun isBentStroke(rawPoints: List<Offset>): Boolean {
+        if (rawPoints.size < 6) return false
+        var pathLen = 0f
+        for (i in 1 until rawPoints.size) {
+            val p = rawPoints[i]
+            val prev = rawPoints[i - 1]
+            pathLen += hypot(p.x - prev.x, p.y - prev.y)
+        }
+        val first = rawPoints.first()
+        val last = rawPoints.last()
+        val displacement = hypot(last.x - first.x, last.y - first.y)
+        if (displacement < 1f) return pathLen > 0f
+        return pathLen > displacement * 1.5f
+    }
 
     fun classify(rawPoints: List<Offset>, density: Float = 2.5f): RecognizedDrawGesture? {
         if (rawPoints.size < 8) return null
@@ -363,16 +385,21 @@ object GestureStrokeRecognizer {
 
 /**
  * Matches free-form drawn strokes against user-recorded [DrawShortcut]
- * templates. Both sides are resampled to [POINT_COUNT] points and scaled
- * into a unit box (aspect-independent), so size and drawing position do
- * not matter; stroke direction does. The score is the mean point-to-point
- * distance in unit-box space — same-shape redraws land well under
- * [MATCH_THRESHOLD], different letters land far above it.
+ * templates. Both sides are resampled to [POINT_COUNT] points, scaled
+ * into a unit box (aspect-independent), and compared with DTW
+ * (dynamic time warping) in unit-box space — so redraw wobble, corner
+ * rounding, speed hooks at the ends, and starting at either end of the
+ * shape do not break the match, while genuinely different shapes stay
+ * far apart. Templates recorded by older versions (fewer points) still
+ * compare correctly: DTW handles unequal lengths.
  */
 object DrawTemplateMatcher {
 
-    const val POINT_COUNT = 24
-    const val MATCH_THRESHOLD = 0.14f
+    const val POINT_COUNT = 32
+
+    // Calibrated: very sloppy same-shape redraws score ~0.10, genuinely
+    // different shapes score 0.40+ (see DrawTemplateMatcherTest).
+    const val MATCH_THRESHOLD = 0.20f
 
     /** Normalises a raw stroke to an encoded template string, or null if unusable. */
     fun normalizeToTemplate(points: List<Offset>): String? {
@@ -425,6 +452,10 @@ object DrawTemplateMatcher {
                 best = shortcut
             }
         }
+        android.util.Log.d(
+            "KovaDraw",
+            "match: best=${best?.packageName} score=$bestScore threshold=$MATCH_THRESHOLD points=${points.size}",
+        )
         return best
     }
 
@@ -433,27 +464,202 @@ object DrawTemplateMatcher {
      * one would be ambiguous at match time (same drawing, two apps), so it
      * is rejected. Stricter than [MATCH_THRESHOLD] on purpose.
      */
-    const val DUPLICATE_THRESHOLD = 0.09f
+    const val DUPLICATE_THRESHOLD = 0.12f
 
     fun isTooSimilarToExisting(template: String, shortcuts: List<DrawShortcut>): Boolean {
         val candidate = parse(template)
         if (candidate.isEmpty()) return false
         return shortcuts.any { existing ->
-            val score = distance(candidate, parse(existing.template))
+            val score = bestDistance(candidate, parse(existing.template))
             score != null && score < DUPLICATE_THRESHOLD
         }
     }
 
-    private fun distance(a: List<Offset>, b: List<Offset>): Float? {
-        if (a.isEmpty() || b.isEmpty()) return null
-        val n = minOf(a.size, b.size)
-        if (n < POINT_COUNT / 2) return null
-        var sum = 0f
-        for (i in 0 until n) {
-            sum += hypot(a[i].x - b[i].x, a[i].y - b[i].y)
-        }
-        return sum / n
+    /**
+     * Meaning-aware distance allowing the candidate to be drawn in either
+     * direction: DTW over corner-simplified shapes plus a penalty for
+     * different direction-run sequences (what the drawing *means*), with a
+     * discount when both strokes read as the same letter archetype.
+     */
+    internal fun bestDistance(a: List<Offset>, b: List<Offset>): Float? {
+        val fwd = combinedDistance(a, b) ?: return null
+        val rev = combinedDistance(a.reversed(), b) ?: return fwd
+        return minOf(fwd, rev)
     }
+
+    internal fun combinedDistance(a: List<Offset>, b: List<Offset>): Float? {
+        if (a.size < 4 || b.size < 4) return null
+        val aSimp = simplify(a)
+        val bSimp = simplify(b)
+        val dtw = dtwDistance(
+            GestureStrokeRecognizer.resample(aSimp, 16),
+            GestureStrokeRecognizer.resample(bSimp, 16),
+        ) ?: return null
+        val seqA = directionSequence(aSimp)
+        val seqB = directionSequence(bSimp)
+        val seqDist = sequenceDistance(seqA, seqB)
+        var score = dtw + 0.30f * seqDist
+        val archA = archetypeOf(seqA)
+        if (archA != null && archA == archetypeOf(seqB)) {
+            score *= 0.8f
+        }
+        return score
+    }
+
+    /** Ramer–Douglas–Peucker simplification in unit-box space (drops wobble/hooks). */
+    internal fun simplify(points: List<Offset>, epsilon: Float = 0.05f): List<Offset> {
+        if (points.size <= 2) return points
+        val keep = BooleanArray(points.size)
+        keep[0] = true
+        keep[points.lastIndex] = true
+        val stack = ArrayDeque<Pair<Int, Int>>()
+        stack.addLast(0 to points.lastIndex)
+        while (stack.isNotEmpty()) {
+            val (first, last) = stack.removeLast()
+            val a = points[first]
+            val b = points[last]
+            val dx = b.x - a.x
+            val dy = b.y - a.y
+            val len = hypot(dx, dy)
+            var maxDist = 0f
+            var maxIdx = -1
+            for (i in first + 1 until last) {
+                val p = points[i]
+                val dist = if (len < 1e-6f) {
+                    hypot(p.x - a.x, p.y - a.y)
+                } else {
+                    abs(dy * p.x - dx * p.y + b.x * a.y - b.y * a.x) / len
+                }
+                if (dist > maxDist) {
+                    maxDist = dist
+                    maxIdx = i
+                }
+            }
+            if (maxIdx >= 0 && maxDist > epsilon) {
+                keep[maxIdx] = true
+                stack.addLast(first to maxIdx)
+                stack.addLast(maxIdx to last)
+            }
+        }
+        return points.filterIndexed { idx, _ -> keep[idx] }
+    }
+
+    /**
+     * Compass direction runs of the simplified stroke (0=E, 1=SE, 2=S, 3=SW,
+     * 4=W, 5=NW, 6=N, 7=NE in screen coords), consecutive duplicates merged
+     * and segments shorter than 0.10 unit dropped (hooks/jitter).
+     */
+    internal fun directionSequence(points: List<Offset>): List<Int> {
+        val out = mutableListOf<Int>()
+        for (i in 1 until points.size) {
+            val dx = points[i].x - points[i - 1].x
+            val dy = points[i].y - points[i - 1].y
+            if (hypot(dx, dy) < 0.10f) continue
+            var deg = Math.toDegrees(kotlin.math.atan2(dy, dx).toDouble()).toFloat()
+            if (deg < 0f) deg += 360f
+            val sector = ((deg / 45f).roundToInt() % 8 + 8) % 8
+            if (out.lastOrNull() != sector) out.add(sector)
+        }
+        return out
+    }
+
+    /** Fuzzy edit distance between direction sequences, normalised to 0..1. */
+    internal fun sequenceDistance(a: List<Int>, b: List<Int>): Float {
+        if (a.isEmpty() && b.isEmpty()) return 0f
+        if (a.isEmpty() || b.isEmpty()) return 1f
+        val dp = Array(a.size + 1) { FloatArray(b.size + 1) }
+        for (i in 1..a.size) dp[i][0] = i.toFloat()
+        for (j in 1..b.size) dp[0][j] = j.toFloat()
+        for (i in 1..a.size) {
+            for (j in 1..b.size) {
+                val subCost = when {
+                    a[i - 1] == b[j - 1] -> 0f
+                    circularDistance(a[i - 1], b[j - 1]) == 1 -> 0.5f
+                    else -> 1f
+                }
+                dp[i][j] = minOf(
+                    dp[i - 1][j] + 1f,
+                    dp[i][j - 1] + 1f,
+                    dp[i - 1][j - 1] + subCost,
+                )
+            }
+        }
+        return (dp[a.size][b.size] / maxOf(a.size, b.size)).coerceIn(0f, 1f)
+    }
+
+    private fun circularDistance(x: Int, y: Int): Int {
+        val d = abs(x - y) % 8
+        return minOf(d, 8 - d)
+    }
+
+    internal enum class DrawArchetype { Z, V, L, N }
+
+    /** Letter meaning read from a direction sequence (tolerant ranges). */
+    internal fun archetypeOf(seq: List<Int>): DrawArchetype? {
+        val horizontal = setOf(7, 0, 1) // NE, E, SE
+        return when (seq.size) {
+            2 -> when {
+                seq[0] in 1..2 && seq[1] in 6..7 -> DrawArchetype.V
+                seq[0] == 2 && seq[1] == 0 -> DrawArchetype.L
+                else -> null
+            }
+            3 -> when {
+                seq[0] in horizontal && seq[1] in 2..4 && seq[2] in horizontal ->
+                    DrawArchetype.Z
+                seq[0] in 1..2 && seq[1] in setOf(0, 7) && seq[2] in 1..2 ->
+                    DrawArchetype.N
+                else -> null
+            }
+            else -> null
+        }
+    }
+
+    /**
+     * DTW over the two normalised sequences; returns the mean per-step
+     * cost along the optimal warping path (comparable to a lockstep mean
+     * point distance, but tolerant to phase/timing differences).
+     */
+    internal fun dtwDistance(a: List<Offset>, b: List<Offset>): Float? {
+        if (a.isEmpty() || b.isEmpty()) return null
+        if (minOf(a.size, b.size) < 8) return null
+        val n = a.size
+        val m = b.size
+        val inf = Float.POSITIVE_INFINITY
+        val cost = Array(n) { FloatArray(m) }
+        val steps = Array(n) { IntArray(m) }
+        for (i in 0 until n) {
+            for (j in 0 until m) {
+                val c = hypot(a[i].x - b[j].x, a[i].y - b[j].y)
+                if (i == 0 && j == 0) {
+                    cost[i][j] = c
+                    steps[i][j] = 1
+                    continue
+                }
+                var bestCost = inf
+                var bestSteps = 1
+                if (i > 0 && cost[i - 1][j] < bestCost) {
+                    bestCost = cost[i - 1][j]; bestSteps = steps[i - 1][j]
+                }
+                if (j > 0 && cost[i][j - 1] < bestCost) {
+                    bestCost = cost[i][j - 1]; bestSteps = steps[i][j - 1]
+                }
+                if (i > 0 && j > 0 && cost[i - 1][j - 1] < bestCost) {
+                    bestCost = cost[i - 1][j - 1]; bestSteps = steps[i - 1][j - 1]
+                }
+                if (bestCost.isInfinite()) {
+                    cost[i][j] = c
+                    steps[i][j] = 1
+                } else {
+                    cost[i][j] = c + bestCost
+                    steps[i][j] = bestSteps + 1
+                }
+            }
+        }
+        val totalSteps = steps[n - 1][m - 1].coerceAtLeast(1)
+        return cost[n - 1][m - 1] / totalSteps
+    }
+
+    private fun distance(a: List<Offset>, b: List<Offset>): Float? = bestDistance(a, b)
 }
 
 enum class DrawGestureCreateResult {

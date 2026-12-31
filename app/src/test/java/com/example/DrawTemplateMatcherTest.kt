@@ -53,10 +53,102 @@ class DrawTemplateMatcherTest {
     }
 
     @Test
-    fun reversedDirectionDoesNotMatch() {
+    fun reversedDirectionStillMatchesSameShape() {
+        // Same geometric shape drawn starting from the other end is still
+        // that shape (DTW tries both directions).
         val template = DrawTemplateMatcher.normalizeToTemplate(letterV)!!
         val shortcut = DrawShortcut(id = "1", packageName = "com.example.calc", template = template)
-        assertNull(DrawTemplateMatcher.match(letterV.reversed(), listOf(shortcut)))
+        assertNotNull(DrawTemplateMatcher.match(letterV.reversed(), listOf(shortcut)))
+    }
+
+    @Test
+    fun humanLikeRedrawVariantsMatchZTemplate() {
+        val template = DrawTemplateMatcher.normalizeToTemplate(letterZ)!!
+        val shortcut = DrawShortcut(id = "z", packageName = "com.example.calc", template = template)
+
+        // Rounded corners (Chaikin smoothing), as a thumb does.
+        fun chaikin(pts: List<Offset>, rounds: Int): List<Offset> {
+            var out = pts
+            repeat(rounds) {
+                val next = mutableListOf(out.first())
+                for (i in 0 until out.lastIndex) {
+                    val a = out[i]
+                    val b = out[i + 1]
+                    next.add(Offset(a.x * 0.75f + b.x * 0.25f, a.y * 0.75f + b.y * 0.25f))
+                    next.add(Offset(a.x * 0.25f + b.x * 0.75f, a.y * 0.25f + b.y * 0.75f))
+                }
+                next.add(out.last())
+                out = next
+            }
+            return out
+        }
+
+        val rounded = chaikin(letterZ, 3)
+        assertEquals("com.example.calc", DrawTemplateMatcher.match(rounded, listOf(shortcut))?.packageName)
+
+        // Start hook + corner overshoot, drawn smaller and elsewhere.
+        val hooked = listOf(Offset(185f, 345f), Offset(205f, 305f)) + interpolate(
+            listOf(Offset(205f, 305f), Offset(520f, 285f), Offset(180f, 615f), Offset(515f, 605f))
+        )
+        assertEquals("com.example.calc", DrawTemplateMatcher.match(hooked, listOf(shortcut))?.packageName)
+
+        // Tilted ~12 degrees.
+        val cx = 350f
+        val cy = 450f
+        val rad = Math.toRadians(12.0).toFloat()
+        val cos = kotlin.math.cos(rad)
+        val sin = kotlin.math.sin(rad)
+        val tilted = letterZ.map { p ->
+            val dx = p.x - cx
+            val dy = p.y - cy
+            Offset(cx + dx * cos - dy * sin, cy + dx * sin + dy * cos)
+        }
+        assertEquals("com.example.calc", DrawTemplateMatcher.match(tilted, listOf(shortcut))?.packageName)
+    }
+
+    @Test
+    fun verySloppyZStillMatchesOnlyZ() {
+        // Meaning over pixel identity: short slanted top bar, bowed
+        // diagonal, slanted short bottom bar - still clearly a Z.
+        val sloppyZ = mutableListOf<Offset>()
+        fun seg(a: Offset, b: Offset, bow: Float = 0f, steps: Int = 12) {
+            for (i in 0 until steps) {
+                val t = i / steps.toFloat()
+                val bowOff = kotlin.math.sin(t * 3.14159f).toFloat() * bow
+                sloppyZ.add(Offset(a.x + (b.x - a.x) * t + bowOff * 0.4f, a.y + (b.y - a.y) * t - bowOff * 0.3f))
+            }
+        }
+        seg(Offset(235f, 335f), Offset(405f, 292f))
+        seg(Offset(405f, 292f), Offset(238f, 558f), bow = 30f)
+        seg(Offset(238f, 558f), Offset(465f, 518f))
+        sloppyZ.add(Offset(465f, 518f))
+
+        val zShortcut = DrawShortcut(
+            "z", "com.example.calc",
+            DrawTemplateMatcher.normalizeToTemplate(letterZ)!!,
+        )
+        val vShortcut = DrawShortcut(
+            "v", "com.example.clock",
+            DrawTemplateMatcher.normalizeToTemplate(letterV)!!,
+        )
+        assertEquals(
+            "com.example.calc",
+            DrawTemplateMatcher.match(sloppyZ, listOf(zShortcut, vShortcut))?.packageName,
+        )
+    }
+
+    @Test
+    fun bentStrokeGateSeparatesShapesFromSwipes() {
+        // Z travels ~3.4x its displacement; a straight flick ~1.0x; a gentle
+        // arc stays well under the gate so normal swipes still fire.
+        assertEquals(true, com.example.data.GestureStrokeRecognizer.isBentStroke(letterZ))
+        val straightRight = (0..20).map { Offset(it * 20f, 100f) }
+        assertEquals(false, com.example.data.GestureStrokeRecognizer.isBentStroke(straightRight))
+        val gentleArc = (0..20).map { i ->
+            val t = i / 20f
+            Offset(t * 400f, 100f + kotlin.math.sin(t * 3.14159f).toFloat() * 18f)
+        }
+        assertEquals(false, com.example.data.GestureStrokeRecognizer.isBentStroke(gentleArc))
     }
 
     @Test

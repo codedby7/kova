@@ -532,6 +532,15 @@ fun KovaHomeScreen(
                                 }
                             }
 
+                            // Bent strokes (letters/shapes) that matched nothing
+                            // must not fall through to directional swipes: a Z
+                            // has net rightward movement and would otherwise
+                            // open Google Search by accident.
+                            if (GestureStrokeRecognizer.isBentStroke(strokePoints)) {
+                                android.util.Log.d("KovaDraw", "bent stroke suppressed swipe fallback")
+                                return@awaitEachGesture
+                            }
+
                             // 2. Evaluate directional swipes on empty Home canvas (vertical & horizontal left/right)
                             val dx = lastPos.x - startPos.x
                             val dy = lastPos.y - startPos.y
